@@ -11,8 +11,17 @@ struct WebView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WKWebView {
-        let webView = WKWebView()
+        let webView = Self.makeWebView()
         webView.navigationDelegate = context.coordinator
+        return webView
+    }
+
+    /// A WKWebView paints opaque white until the page's first paint, which flashes
+    /// in dark mode every time the popover opens. Without its own background the
+    /// popover's material shows through until the page draws.
+    static func makeWebView() -> WKWebView {
+        let webView = WKWebView()
+        webView.setValue(false, forKey: "drawsBackground")
         return webView
     }
 

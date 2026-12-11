@@ -6749,3 +6749,11 @@ struct WakeRefreshRetryTests {
         #expect(plugin.needsWakeRefresh(at: Date()))
     }
 }
+
+@MainActor
+struct WebViewTests {
+    @Test func webViewDoesNotDrawOpaqueBackgroundBeforeFirstPaint() {
+        let webView = WebView.makeWebView()
+        #expect(webView.value(forKey: "drawsBackground") as? Bool == false)
+    }
+}
