@@ -1,0 +1,116 @@
+//Menubar strings
+"MB_SWIFT_BAR" = "SwiftBar";
+"MB_UPDATING_MENU" = "Güncelleniyor…";
+"MB_LAST_UPDATED" = "Güncellendi";
+"MB_ABOUT_SWIFT_BAR" = "Hakkında";
+"MB_ABOUT_PLUGIN" = "Hakkında";
+"MB_RUN_IN_TERMINAL" = "Terminal’de Çalıştır…";
+"MB_DISABLE_PLUGIN" = "Eklentiyi Devre Dışı Bırak";
+"MB_DDEBUG_PLUGIN" = "Eklentide Hata Ayıkla";
+"MB_TERMINATE_EPH" = "Eklentiyi Sonlandır";
+"MB_PREFERENCES" = "Ayarlar…";
+"MB_REFRESH_ALL" = "Tümünü Yenile";
+"MB_ENABLE_ALL" = "Tümünü Etkinleştir";
+"MB_DISABLE_ALL" = "Tümünü Devre Dışı Bırak";
+"MB_OPEN_PLUGINS_FOLDER" = "Eklenti Klasörünü Aç…";
+"MB_CHANGE_PLUGINS_FOLDER" = "Eklenti Klasörünü Değiştir…";
+"MB_GET_PLUGINS" = "Eklenti Edin…";
+"MB_SEND_FEEDBACK" = "Geri Bildirim Gönder…";
+"MB_SHOW_ERROR" = "Hatayı Göster";
+"MB_COPY_SYSTEM_REPORT" = "Sistem Raporunu Kopyala";
+"MB_OPEN_SYSTEM_REPORT" = "Sistem Raporunu Aç…";
+
+//Preferences strings
+"PF_PREFERENCES" = "Ayarlar";
+"PF_GENERAL" = "Genel";
+"PF_ADVANCED" = "Gelişmiş";
+"PF_PLUGINS" = "Kod Eklentileri";
+"PF_SHORTCUT_PLUGINS" = "Kestirme Eklentileri";
+"PF_ABOUT" = "Hakkında";
+"PF_PLUGINS_FOLDER" = "Eklenti Klasörü";
+"PR_LAUNCH_AT_LOGIN" = "Oturum Açıldığında Başlat";
+"PF_PATH" = "Yol";
+"PF_PATH_IS_NONE" = "Yok";
+"PF_CHANGE_PATH" = "Değiştir…";
+"PF_SHELL" = "Kabuk";
+"PF_TERMINAL" = "Terminal";
+"PF_HIDE_SWIFTBAR_ICON" = "SwiftBar Simgesini Gizle";
+"PF_STEALTH_MODE" = "SwiftBar’ı menü çubuğunda gizle";
+"PF_CHECK_FOR_UPDATE" = "Güncelleme";
+"PF_CHECK_FOR_UPDATES" = "Güncellemeleri Denetle";
+"PR_INCLUDE_BETA_UPDATES" = "Yayın Öncesi Sürümleri Dahil Et";
+"PR_SHARE_CRASH_REPORTS" = "Çökme Raporlarını Paylaş";
+"PF_NO_PLUGINS_MESSAGE" = "Eklenti klasörü boş";
+"PF_ENABLE_ALL" = "Tümünü Etkinleştir";
+"PF_PLUGINS_FOOTNOTE" = "Etkin eklentiler menü çubuğunda görünür.";
+"PF_MENUBAR_ITEM" = "Menü Çubuğu Öğesi";
+"PF_DIM_ON_MANUAL_REFRESH" = "Elle Yenilerken Soluklaştır";
+"PF_SHORTCUTS_COLUMN_NAME" = "Ad";
+"PF_SHORTCUTS_COLUMN_SHORTCUT" = "Kestirme";
+"PF_SHORTCUTS_COLUMN_REFRESH" = "Yenile";
+"PF_SHORTCUTS_DELETE_BUTTON" = "Sil";
+"PF_SHORTCUTS_DELETE_CONFIRMATION" = "‘<selectedPlugin>’ silinsin mi?";
+"PF_SHORTCUTS_ADD_BUTTON" = "Ekle";
+"PF_SHORTCUTS_COLUMN_TOGGLE_HELP" = "Menü çubuğu öğesini etkinleştir/devre dışı bırak";
+"PF_SHORTCUTS_COLUMN_REFRESH_HELP" = "Menü çubuğu öğesini yenile";
+"PF_ADD_SHORTCUT_PLUGIN_HEADER" = "Kestirme Eklentisi Ekle";
+"PF_ADD_SHORTCUT_PLUGIN_NAME" = "Ad";
+"PF_ADD_SHORTCUT_PLUGIN_FOLDER" = "Klasör";
+"PF_ADD_SHORTCUT_PLUGIN_SHORTCUT" = "Kestirme";
+"PF_ADD_SHORTCUT_PLUGIN_REFRESH_HELP" = "Kestirmeler listesini yenile";
+"PF_ADD_SHORTCUT_PLUGIN_OPEN_HELP" = "Kestirmeler uygulamasında aç";
+"PF_ADD_SHORTCUT_PLUGIN_NEW_HELP" = "Yeni kestirme oluştur";
+"PF_ADD_SHORTCUT_PLUGIN_REFRESH_INTERVAL" = "Yenileme Aralığı";
+
+//Plugin Repository strings
+"PR_CATEGORY" = "Kategori";
+"PR_PLUGIN_REPOSITORY" = "Eklenti Deposu";
+"PR_REFRESHING_DATA_MESSAGE" = "Depo verileri yenileniyor…";
+"PR_DEPENDENCIES" = "Bağımlılıklar";
+"PR_PLUGIN_SOURCE" = "Kaynak";
+"PR_ABOUT_PLUGIN" = "Hakkında";
+"PR_AUTORH_PREPOSITION" = "Yazar:";
+"PR_INSTALL_STATUS_INSTALL" = "Yükle";
+"PR_INSTALL_STATUS_INSTALLED" = "Yüklendi";
+"PR_INSTALL_STATUS_FAILED" = "Başarısız";
+"PR_INSTALL_STATUS_DOWNLOADING" = "İndiriliyor";
+
+
+//App strings
+"APP_CHOOSE_PLUGIN_FOLDER_TITLE" = "Eklenti klasörünü seçin";
+"APP_FOLDER_NOT_ALLOWED_MESSAGE" = "Bu klasör SwiftBar eklentilerinin konumu olarak kullanılamaz";
+"APP_FOLDER_NOT_ALLOWED_ACTION" = "Yeni Konum Seç";
+"APP_FOLDER_HAS_TOO_MANY_FILES_MESSAGE" = "Vay! ÇOK FAZLA DOSYA içeren bir klasör seçmişsiniz gibi görünüyor, lütfen başka bir klasör seçin. Bir eklenti için node_modules klasörüne ihtiyacınız varsa lütfen onu gizli yapın.";
+"APP_CHOOSE_PLUGIN_FOLDER_MESSAGE" = "SwiftBar Eklentilerinin Konumunu Ayarlayın";
+"APP_CHOOSE_PLUGIN_FOLDER_INFO" = "Eklenti deposunun saklanacağı bir klasör seçin";
+"APP_MENU_BAR_RECOVERY_TITLE" = "SwiftBar zaten çalışıyor";
+"APP_MENU_BAR_RECOVERY_INFO" = "Menü çubuğu öğelerini göremiyorsanız macOS onları gizliyor olabilir. Sistem Ayarları → Menü Çubuğu’nu açın ve “Menü Çubuğunda İzin Ver” altında SwiftBar’ı açın.";
+"APP_OPEN_MENU_BAR_SETTINGS" = "Menü Çubuğu Ayarlarını Aç";
+"APP_DISMISS" = "Kapat";
+"APP_QUIT" = "SwiftBar’dan Çık";
+"OK" = "Tamam";
+"CANCEL" = "Vazgeç";
+
+// Plugin Repository Categories
+"CAT_AWS" = "AWS";
+"CAT_CRYPTOCURRENCY" = "Kripto Para";
+"CAT_DEV" = "Geliştirme";
+"CAT_E-COMMERCE" = "E-Ticaret";
+"CAT_EMAIL" = "E-posta";
+"CAT_ENVIRONMENT" = "Çevre";
+"CAT_FINANCE" = "Finans";
+"CAT_GAMES" = "Oyunlar";
+"CAT_LIFESTYLE" = "Yaşam Tarzı";
+"CAT_MESSENGER" = "Mesajlaşma";
+"CAT_MUSIC" = "Müzik";
+"CAT_NETWORK" = "Ağ";
+"CAT_POLITICS" = "Politika";
+"CAT_SCIENCE" = "Bilim";
+"CAT_SPORTS" = "Spor";
+"CAT_SYSTEM" = "Sistem";
+"CAT_TIME" = "Zaman";
+"CAT_TOOLS" = "Araçlar";
+"CAT_TRAVEL" = "Seyahat";
+"CAT_TUTORIAL" = "Eğitim";
+"CAT_WEATHER" = "Hava Durumu";
+"CAT_WEB" = "Web";
