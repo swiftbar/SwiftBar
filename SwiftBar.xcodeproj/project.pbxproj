@@ -165,6 +165,7 @@
 		FA136A532917EE0700A7D712 /* PluginUtilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginUtilities.swift; sourceTree = "<group>"; };
 		FA3C3793281EB2760003DEDE /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/Localizable.strings; sourceTree = "<group>"; };
 		FA3C3794281EB27B0003DEDE /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		F7A1C3E52F0B4D6A00C0FFEE /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		FA3F26062E2AFE35007CF785 /* LaunchAtLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLogin.swift; sourceTree = "<group>"; };
 		FA58E39927AD855D0034837F /* SystemNotificationName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemNotificationName.swift; sourceTree = "<group>"; };
 		FA60506726B593FA001A939A /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -509,6 +510,7 @@
 				ru,
 				es,
 				"zh-Hans",
+				tr,
 			);
 			mainGroup = 3920747125460FD000213DBE;
 			packageReferences = (
@@ -734,6 +736,7 @@
 				FA60506726B593FA001A939A /* ru */,
 				FA3C3793281EB2760003DEDE /* es */,
 				FA3C3794281EB27B0003DEDE /* zh-Hans */,
+				F7A1C3E52F0B4D6A00C0FFEE /* tr */,
 			);
 			name = Localizable.strings;
 			sourceTree = "<group>";
