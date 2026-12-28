@@ -12,7 +12,9 @@ struct AdvancedPreferencesView: View {
                 }
 
                 SettingsPaneRow(title: Localizable.Preferences.Shell.localized) {
-                    EnumPicker(selected: $preferences.shell, title: "")
+                    EnumPicker(selected: $preferences.shell, title: "") { shell in
+                        Text(shell == .Default ? Localizable.Preferences.ShellDefault.localized : shell.rawValue)
+                    }
                         .frame(width: 140)
                 }
             }

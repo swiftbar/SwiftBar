@@ -24,7 +24,7 @@ struct PluginDetailsView: View {
                 Preferences.Container(contentWidth: 500) {
                     Preferences.Section(label: {
                         HStack {
-                            Text("About Plugin")
+                            Text(Localizable.Preferences.PluginDetailsAbout.localized)
                             if #available(OSX 11.0, *) {
                                 Button(action: {
                                     AppShared.openPluginFolder(path: plugin.file)
@@ -36,17 +36,17 @@ struct PluginDetailsView: View {
                         }
                     }, content: {})
                     Preferences.Section(label: {
-                        PluginDetailsTextView(label: "Name",
+                        PluginDetailsTextView(label: Localizable.Preferences.PluginDetailsName.localized,
                                               text: $md.name,
                                               width: width * screenProportion)
                     }, content: {})
                     Preferences.Section(label: {
-                        PluginDetailsTextView(label: "Description",
+                        PluginDetailsTextView(label: Localizable.Preferences.PluginDetailsDescription.localized,
                                               text: $md.desc,
                                               width: width * screenProportion)
                     }, content: {})
                     Preferences.Section(label: {
-                        PluginDetailsTextView(label: "Dependencies",
+                        PluginDetailsTextView(label: Localizable.PluginRepository.Dependencies.localized,
                                               text: $dependencies,
                                               width: width * screenProportion)
                             .onAppear(perform: {
@@ -58,36 +58,36 @@ struct PluginDetailsView: View {
                             PluginDetailsTextView(label: "GitHub",
                                                   text: $md.github,
                                                   width: width * screenProportion)
-                            PluginDetailsTextView(label: "Author",
+                            PluginDetailsTextView(label: Localizable.Preferences.PluginDetailsAuthor.localized,
                                                   text: $md.author,
                                                   width: width * 0.2)
                         }
                     }, content: {})
                     Preferences.Section(bottomDivider: true, label: {
                         HStack {
-                            PluginDetailsTextView(label: "Version",
+                            PluginDetailsTextView(label: Localizable.Preferences.PluginDetailsVersion.localized,
                                                   text: $md.version,
                                                   width: width * screenProportion)
-                            PluginDetailsTextView(label: "Schedule",
+                            PluginDetailsTextView(label: Localizable.Preferences.PluginDetailsSchedule.localized,
                                                   text: $md.schedule,
                                                   width: width * 0.2)
                         }
                     }, content: {})
                     Preferences.Section(label: {
                         HStack {
-                            Text("Hide Menu Items:")
+                            Text("\(Localizable.Preferences.PluginDetailsHideMenuItems.localized):")
                             Spacer()
                         }
                     }, content: {})
                     Preferences.Section(label: {
                         HStack {
-                            PluginDetailsToggleView(label: "About",
+                            PluginDetailsToggleView(label: Localizable.MenuBar.AboutPlugin.localized,
                                                     state: $md.hideAbout,
                                                     width: width * screenProportion)
-                            PluginDetailsToggleView(label: "Run in Terminal",
+                            PluginDetailsToggleView(label: Localizable.Preferences.PluginDetailsHideRunInTerminal.localized,
                                                     state: $md.hideRunInTerminal,
                                                     width: width * screenProportion)
-                            PluginDetailsToggleView(label: "Last Updated",
+                            PluginDetailsToggleView(label: Localizable.Preferences.PluginDetailsHideLastUpdated.localized,
                                                     state: $md.hideLastUpdated,
                                                     width: width * screenProportion)
                         }
@@ -99,7 +99,7 @@ struct PluginDetailsView: View {
                                                     state: $md.hideSwiftBar,
                                                     width: width * screenProportion)
 
-                            PluginDetailsToggleView(label: "Disable Plugin",
+                            PluginDetailsToggleView(label: Localizable.Preferences.PluginDetailsHideDisablePlugin.localized,
                                                     state: $md.hideDisablePlugin,
                                                     width: width * screenProportion)
                         }
@@ -109,7 +109,7 @@ struct PluginDetailsView: View {
                 // Plugin Variables Section
                 if !md.variables.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Plugin Variables")
+                        Text(Localizable.Preferences.PluginDetailsVariables.localized)
                             .font(.headline)
                             .padding(.horizontal)
                             .padding(.top, 8)
@@ -137,11 +137,11 @@ struct PluginDetailsView: View {
                         }).buttonStyle(LinkButtonStyle())
                     }
                     Spacer()
-                    Button("Reset", action: {
+                    Button(Localizable.Preferences.PluginDetailsReset.localized, action: {
                         PluginMetadata.cleanMetadata(fileURL: URL(fileURLWithPath: plugin.file))
                         plugin.refreshPluginMetadata()
                     })
-                    Button("Save in Plugin File", action: {
+                    Button(Localizable.Preferences.PluginDetailsSave.localized, action: {
                         PluginMetadata.writeMetadata(metadata: md, fileURL: URL(fileURLWithPath: plugin.file))
                     })
                 }

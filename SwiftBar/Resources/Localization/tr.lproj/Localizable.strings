@@ -61,6 +61,22 @@
 "PF_ADD_SHORTCUT_PLUGIN_OPEN_HELP" = "Kestirmeler uygulamasında aç";
 "PF_ADD_SHORTCUT_PLUGIN_NEW_HELP" = "Yeni kestirme oluştur";
 "PF_ADD_SHORTCUT_PLUGIN_REFRESH_INTERVAL" = "Yenileme Aralığı";
+"PF_PLUGIN_DETAILS_ABOUT" = "Eklenti Hakkında";
+"PF_PLUGIN_DETAILS_NAME" = "Ad";
+"PF_PLUGIN_DETAILS_DESCRIPTION" = "Açıklama";
+"PF_PLUGIN_DETAILS_AUTHOR" = "Yazar";
+"PF_PLUGIN_DETAILS_VERSION" = "Sürüm";
+"PF_PLUGIN_DETAILS_SCHEDULE" = "Zamanlama";
+"PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Menü Öğelerini Gizle";
+"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Terminal’de Çalıştır";
+"PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Son Güncelleme";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Devre Dışı Bırak";
+"PF_PLUGIN_DETAILS_VARIABLES" = "Eklenti Değişkenleri";
+"PF_PLUGIN_DETAILS_RESET" = "Sıfırla";
+"PF_PLUGIN_DETAILS_SAVE" = "Eklenti Dosyasına Kaydet";
+"PF_ABOUT_VISIT_WEBSITE" = "Web Sitemizi Ziyaret Edin";
+"PF_ABOUT_CONTACT_US" = "Bize Ulaşın";
+"PF_SHELL_DEFAULT" = "saptanmış";
 
 //Plugin Repository strings
 "PR_CATEGORY" = "Kategori";

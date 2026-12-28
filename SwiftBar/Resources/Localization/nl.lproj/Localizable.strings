@@ -61,6 +61,22 @@
 "PF_ADD_SHORTCUT_PLUGIN_OPEN_HELP" = "Open in Shortcuts.app";
 "PF_ADD_SHORTCUT_PLUGIN_NEW_HELP" = "Create new Shortcut";
 "PF_ADD_SHORTCUT_PLUGIN_REFRESH_INTERVAL" = "Refresh Interval";
+"PF_PLUGIN_DETAILS_ABOUT" = "Over de plug-in";
+"PF_PLUGIN_DETAILS_NAME" = "Naam";
+"PF_PLUGIN_DETAILS_DESCRIPTION" = "Beschrijving";
+"PF_PLUGIN_DETAILS_AUTHOR" = "Auteur";
+"PF_PLUGIN_DETAILS_VERSION" = "Versie";
+"PF_PLUGIN_DETAILS_SCHEDULE" = "Schema";
+"PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Verberg menuonderdelen";
+"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Voer uit in Terminal";
+"PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Laatst bijgewerkt";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Schakel uit";
+"PF_PLUGIN_DETAILS_VARIABLES" = "Plug-invariabelen";
+"PF_PLUGIN_DETAILS_RESET" = "Herstel";
+"PF_PLUGIN_DETAILS_SAVE" = "Bewaar in plug-inbestand";
+"PF_ABOUT_VISIT_WEBSITE" = "Bezoek onze website";
+"PF_ABOUT_CONTACT_US" = "Neem contact op";
+"PF_SHELL_DEFAULT" = "standaard";
 
 //Plugin Repository strings
 "PR_CATEGORY" = "Categorie";

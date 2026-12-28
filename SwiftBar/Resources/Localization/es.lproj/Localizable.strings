@@ -61,6 +61,22 @@
 "PF_ADD_SHORTCUT_PLUGIN_OPEN_HELP" = "Abrir en Shortcuts.app";
 "PF_ADD_SHORTCUT_PLUGIN_NEW_HELP" = "Crear nuevo atajo";
 "PF_ADD_SHORTCUT_PLUGIN_REFRESH_INTERVAL" = "Intervalo de actualización";
+"PF_PLUGIN_DETAILS_ABOUT" = "Acerca del complemento";
+"PF_PLUGIN_DETAILS_NAME" = "Nombre";
+"PF_PLUGIN_DETAILS_DESCRIPTION" = "Descripción";
+"PF_PLUGIN_DETAILS_AUTHOR" = "Autor";
+"PF_PLUGIN_DETAILS_VERSION" = "Versión";
+"PF_PLUGIN_DETAILS_SCHEDULE" = "Horario";
+"PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Ocultar elementos del menú";
+"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Abrir en Terminal";
+"PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Actualización";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Deshabilitar";
+"PF_PLUGIN_DETAILS_VARIABLES" = "Variables del complemento";
+"PF_PLUGIN_DETAILS_RESET" = "Restablecer";
+"PF_PLUGIN_DETAILS_SAVE" = "Guardar en el archivo";
+"PF_ABOUT_VISIT_WEBSITE" = "Visitar el sitio web";
+"PF_ABOUT_CONTACT_US" = "Contacto";
+"PF_SHELL_DEFAULT" = "predeterminado";
 
 //Plugin Repository strings
 "PR_CATEGORY" = "Categoría";

@@ -61,6 +61,22 @@
 "PF_ADD_SHORTCUT_PLUGIN_OPEN_HELP" = "Open in Shortcuts.app";
 "PF_ADD_SHORTCUT_PLUGIN_NEW_HELP" = "Create new Shortcut";
 "PF_ADD_SHORTCUT_PLUGIN_REFRESH_INTERVAL" = "Refresh Interval";
+"PF_PLUGIN_DETAILS_ABOUT" = "O dodatku";
+"PF_PLUGIN_DETAILS_NAME" = "Naziv";
+"PF_PLUGIN_DETAILS_DESCRIPTION" = "Opis";
+"PF_PLUGIN_DETAILS_AUTHOR" = "Autor";
+"PF_PLUGIN_DETAILS_VERSION" = "Verzija";
+"PF_PLUGIN_DETAILS_SCHEDULE" = "Raspored";
+"PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Sakrij stavke izbornika";
+"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "U Terminalu";
+"PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Aktualizirano";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Deaktiviraj";
+"PF_PLUGIN_DETAILS_VARIABLES" = "Varijable dodatka";
+"PF_PLUGIN_DETAILS_RESET" = "Resetiraj";
+"PF_PLUGIN_DETAILS_SAVE" = "Spremi u datoteku dodatka";
+"PF_ABOUT_VISIT_WEBSITE" = "Posjeti web-stranicu";
+"PF_ABOUT_CONTACT_US" = "Kontakt";
+"PF_SHELL_DEFAULT" = "zadano";
 
 //Plugin Repository strings
 "PR_CATEGORY" = "Kategorija";

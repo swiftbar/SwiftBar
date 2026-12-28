@@ -81,6 +81,22 @@ enum Localizable {
         case AddShortcutPluginOpenHelp = "PF_ADD_SHORTCUT_PLUGIN_OPEN_HELP"
         case AddShortcutPluginNewHelp = "PF_ADD_SHORTCUT_PLUGIN_NEW_HELP"
         case AddShortcutPluginRefreshInterval = "PF_ADD_SHORTCUT_PLUGIN_REFRESH_INTERVAL"
+        case PluginDetailsAbout = "PF_PLUGIN_DETAILS_ABOUT"
+        case PluginDetailsName = "PF_PLUGIN_DETAILS_NAME"
+        case PluginDetailsDescription = "PF_PLUGIN_DETAILS_DESCRIPTION"
+        case PluginDetailsAuthor = "PF_PLUGIN_DETAILS_AUTHOR"
+        case PluginDetailsVersion = "PF_PLUGIN_DETAILS_VERSION"
+        case PluginDetailsSchedule = "PF_PLUGIN_DETAILS_SCHEDULE"
+        case PluginDetailsHideMenuItems = "PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS"
+        case PluginDetailsHideRunInTerminal = "PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL"
+        case PluginDetailsHideLastUpdated = "PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED"
+        case PluginDetailsHideDisablePlugin = "PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN"
+        case PluginDetailsVariables = "PF_PLUGIN_DETAILS_VARIABLES"
+        case PluginDetailsReset = "PF_PLUGIN_DETAILS_RESET"
+        case PluginDetailsSave = "PF_PLUGIN_DETAILS_SAVE"
+        case AboutVisitWebsite = "PF_ABOUT_VISIT_WEBSITE"
+        case AboutContactUs = "PF_ABOUT_CONTACT_US"
+        case ShellDefault = "PF_SHELL_DEFAULT"
     }
 
     enum PluginRepository: String {

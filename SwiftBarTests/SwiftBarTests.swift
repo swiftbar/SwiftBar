@@ -2081,6 +2081,18 @@ struct PluginMetadataEnvironmentParsingTests {
 
 // MARK: - xbar.var Variable Tests (Issue #469)
 
+struct LocalizationTests {
+    @Test(arguments: ["de", "es", "hr", "nl", "ru", "tr", "zh-Hans"])
+    func everyLanguageHasTheSameKeysAsEnglish(language: String) throws {
+        func strings(for language: String) throws -> [String: String] {
+            let url = try #require(Bundle.main.url(forResource: "Localizable", withExtension: "strings",
+                                                   subdirectory: nil, localization: language))
+            return try #require(NSDictionary(contentsOf: url) as? [String: String])
+        }
+        #expect(try Set(strings(for: language).keys) == Set(strings(for: "en").keys))
+    }
+}
+
 struct PluginVariableParsingTests {
     @Test func testVariableParsing_StringType() throws {
         let script = """
