@@ -2129,6 +2129,19 @@ struct PluginVariableParsingTests {
         #expect(variable.description == "Enable feature")
     }
 
+    @Test func testVariableParsing_UnquotedDefaults() {
+        let script = """
+        # <xbar.var>number(VAR_LINES=15): Lines to show.</xbar.var>
+        # <xbar.var>boolean(VAR_NO_CYCLE=false): Disable cycling.</xbar.var>
+        # <swiftbar.var>string(VAR_LABEL=cpu): Menu label.</swiftbar.var>
+        """
+        let metadata = PluginMetadata.parser(script: script)
+
+        #expect(metadata.variables.map(\.name) == ["VAR_LINES", "VAR_NO_CYCLE", "VAR_LABEL"])
+        #expect(metadata.variables.map(\.defaultValue) == ["15", "false", "cpu"])
+        #expect(metadata.environment == ["VAR_LINES": "15", "VAR_NO_CYCLE": "false", "VAR_LABEL": "cpu"])
+    }
+
     @Test func testVariableParsing_SelectType_WithOptions() throws {
         let script = """
         #!/bin/bash

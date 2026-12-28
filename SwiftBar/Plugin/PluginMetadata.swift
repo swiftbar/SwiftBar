@@ -161,9 +161,9 @@ class PluginMetadata: ObservableObject {
         func parseVarTags() -> [PluginVariable] {
             var variables: [PluginVariable] = []
 
-            // Pattern to match: type(VAR_NAME="default"): description. [options]
+            // Defaults can be double-quoted strings or bare tokens such as 15 and false.
             // Groups: 1=type, 2=name, 3=default, 4=description+options
-            let pattern = #"<(?:xbar|swiftbar)\.var>\s*(string|number|boolean|select)\s*\(\s*([^=\s]+)\s*=\s*"([^"]*)"\s*\)\s*:\s*(.*?)\s*<\/(?:xbar|swiftbar)\.var>"#
+            let pattern = #"<(?:xbar|swiftbar)\.var>\s*(string|number|boolean|select)\s*\(\s*([^=\s]+)\s*=\s*("[^"]*"|[^\s"'()]+)\s*\)\s*:\s*(.*?)\s*<\/(?:xbar|swiftbar)\.var>"#
 
             do {
                 let regex = try NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators])
@@ -180,7 +180,8 @@ class PluginMetadata: ObservableObject {
 
                     let typeStr = String(script[typeRange])
                     let name = String(script[nameRange])
-                    let defaultValue = String(script[defaultRange])
+                    let token = script[defaultRange]
+                    let defaultValue = token.first == "\"" ? String(token.dropFirst().dropLast()) : String(token)
                     let descAndOptions = String(script[descRange])
 
                     guard let varType = PluginVariableType(rawValue: typeStr) else { continue }
