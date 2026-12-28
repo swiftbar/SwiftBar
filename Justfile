@@ -19,7 +19,7 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-developer_dir := env_var_or_default("DEVELOPER_DIR", "/Applications/Xcode-27.0.0.app/Contents/Developer")
+developer_dir := env_var_or_default("DEVELOPER_DIR", "/Applications/Xcode-27.2.0.app/Contents/Developer")
 identity := "Developer ID Application: Ameba Labs, LLC (X93LWC49WV)"
 notary_profile := env_var_or_default("SWIFTBAR_NOTARY_PROFILE", "notarytool-kefir")
 derived := "build-release"
@@ -45,7 +45,7 @@ verify-artifact:
     current=$(DEVELOPER_DIR="{{developer_dir}}" xcodebuild -version | awk '/Build version/ {print $3}'); \
     echo "  artifact DTXcodeBuild=$built, active xcodebuild=$current"; \
     if [ "$built" != "$current" ]; then echo "ERROR: artifact built with a different toolchain"; exit 1; fi; \
-    case "$built" in *[A-Z][0-9]*[a-z]) ;; *) echo "ERROR: unexpected build id format: $built"; exit 1;; esac; \
+    case "$built" in [0-9]*[A-Z][0-9]*) ;; *) echo "ERROR: unexpected build id format: $built"; exit 1;; esac; \
     if printf '%s' "$built" | grep -qE '[0-9][A-Z]5[0-9]{3}[a-z]$'; then echo "ERROR: $built looks like a BETA Xcode build (27A5xxxx pattern) - use released Xcode"; exit 1; fi
     @echo "Helper stamp check..."
     @name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleName" "{{app}}/Contents/Library/LoginItems/LaunchAtLoginHelper.app/Contents/Info.plist"); \
