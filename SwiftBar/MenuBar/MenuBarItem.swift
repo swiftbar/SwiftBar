@@ -251,6 +251,13 @@ extension MenubarItem: NSMenuDelegate {
         isPreparingToOpen = true
         defer { isPreparingToOpen = false }
         refreshBeforeOpening()
+        if !barItem.isVisible {
+            // The plugin hid itself, so there is no menu left to show (#623).
+            // AppKit opens the menu regardless; cancel once it is tracking.
+            RunLoop.main.perform(inModes: [.eventTracking]) { [weak menu] in
+                menu?.cancelTrackingWithoutAnimation()
+            }
+        }
     }
 
     func menuWillOpen(_: NSMenu) {

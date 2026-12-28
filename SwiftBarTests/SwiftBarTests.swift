@@ -2539,6 +2539,14 @@ private final class StalePresentationMenu: NSMenu {
     }
 }
 
+private final class CancelRecordingMenu: NSMenu {
+    var cancelCallCount = 0
+
+    override func cancelTrackingWithoutAnimation() {
+        cancelCallCount += 1
+    }
+}
+
 struct MenubarItemMenuAttachmentTests {
     @MainActor
     private func makeMenuBarItem(content: String?, metadata: PluginMetadata? = nil) -> MenubarItem {
@@ -2611,6 +2619,25 @@ struct MenubarItemMenuAttachmentTests {
         item.menuDidClose(item.statusBarMenu)
         item.menuNeedsUpdate(item.statusBarMenu)
         #expect(plugin.invokeCallCount == 2)
+    }
+
+    // The menu would otherwise stay on screen without its status item (#623).
+    @MainActor @Test(arguments: [true, false])
+    func testRefreshOnOpen_cancelsMenuOnlyWhenPluginHidesItself(hidesItself: Bool) throws {
+        let plugin = TestPlugin(id: "hiding-test-plugin", file: "/tmp/hiding-test-plugin.5s.sh", content: "Title\n---\nRow", lastState: .Success)
+        plugin.metadata = PluginMetadata(refreshOnOpen: true)
+        plugin.invokeResult = hidesItself ? "" : "Title\n---\nRow"
+        let menu = CancelRecordingMenu(title: "")
+        let item = MenubarItem(title: "Test", statusBarMenu: menu)
+        item.plugin = plugin
+        item._updateMenu(content: plugin.content)
+        item.barItem.isVisible = true
+
+        item.menuNeedsUpdate(menu)
+        #expect(menu.cancelCallCount == 0)
+        RunLoop.main.run(mode: .eventTracking, before: Date().addingTimeInterval(0.1))
+
+        #expect(menu.cancelCallCount == (hidesItself ? 1 : 0))
     }
 
     @MainActor @Test func testRefreshOnOpen_ignoresPluginsWithoutTheFlag() throws {
