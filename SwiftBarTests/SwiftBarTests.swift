@@ -2434,6 +2434,18 @@ struct EnvironmentVariableTests {
     }
 }
 
+struct MenuBarCreationOrderTests {
+    @MainActor @Test func createsItemsInReverseSoTheyReadAlphabetically() {
+        let plugins = ["b.1m.sh", "C.1m.sh", "a.5m.sh", "a.1m.sh"].map { file in
+            TestPlugin(id: file, file: "/tmp/\(file)", name: String(file.prefix(1)), content: nil, lastState: .Success)
+        }
+
+        let expected = ["C.1m.sh", "b.1m.sh", "a.5m.sh", "a.1m.sh"]
+        #expect(menuBarCreationOrder(plugins).map(\.id) == expected)
+        #expect(menuBarCreationOrder(plugins.reversed()).map(\.id) == expected)
+    }
+}
+
 struct RefreshReasonContentSyncTests {
     // Issue #453: When invoke() is called directly (as in refreshAndShowMenu),
     // plugin.content must be updated to prevent subsequent scheduled refreshes
