@@ -343,7 +343,7 @@ extension ModernLaunchAtLogin {
     struct ContentView: View {
         var body: some View {
             ModernLaunchAtLogin.Toggle {
-                Text("Launch at login")
+                Text(Localizable.Preferences.LaunchAtLoginToggle.localized)
             }
         }
     }

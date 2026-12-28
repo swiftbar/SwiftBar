@@ -167,3 +167,12 @@
 "CAT_TUTORIAL" = "Tutorial";
 "CAT_WEATHER" = "Clima";
 "CAT_WEB" = "Web";
+
+"PF_PLUGIN_DETAILS_VARIABLES_HEADER" = "Variables:";
+"PF_PLUGIN_DETAILS_SETTINGS_HEADER" = "Settings:";
+"PR_NO_DESCRIPTION" = "No description";
+"PR_DESCRIPTION_HEADER" = "Description";
+"PR_DEPENDENCIES_HEADER" = "Dependencies";
+"PR_NO_DEPENDENCIES" = "No dependencies";
+"PR_NO_PLUGINS_FOUND" = "No plugins found";
+"PF_LAUNCH_AT_LOGIN_TOGGLE" = "Launch at login";

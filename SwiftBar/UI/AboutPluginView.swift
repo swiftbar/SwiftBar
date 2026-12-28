@@ -51,7 +51,7 @@ struct AboutPluginView: View {
                 // Display plugin variables if they exist
                 if !md.environment.isEmpty {
                     Divider().padding(.vertical, 4)
-                    Text("Variables:").font(.headline).padding(.top, 4)
+                    Text(Localizable.Preferences.PluginDetailsVariablesHeader.localized).font(.headline).padding(.top, 4)
 
                     ForEach(Array(md.environment.keys.sorted()), id: \.self) { key in
                         if let value = md.environment[key] {
@@ -63,7 +63,7 @@ struct AboutPluginView: View {
                 // Display additional plugin settings
                 if md.hasDisplayedSettings {
                     Divider().padding(.vertical, 4)
-                    Text("Settings:").font(.headline).padding(.top, 4)
+                    Text(Localizable.Preferences.PluginDetailsSettingsHeader.localized).font(.headline).padding(.top, 4)
 
                     if md.type != .Executable {
                         LabelView(label: "Type:", value: md.type.rawValue)

@@ -45,7 +45,7 @@ struct PluginEntryView: View {
                                 .lineLimit(4)
                                 .padding([.bottom, .top], 1)
                         } else {
-                            Text("No description")
+                            Text(Localizable.PluginRepository.NoDescription.localized)
                                 .font(.body)
                                 .foregroundColor(Color(NSColor.secondaryLabelColor))
                                 .padding([.bottom, .top], 1)
@@ -159,7 +159,7 @@ struct PluginEntryModalView: View {
                         Spacer()
                     }
 
-                    Text("Description")
+                    Text(Localizable.PluginRepository.DescriptionHeader.localized)
                         .font(.headline)
                     if !pluginEntry.desc.isEmpty {
                         Text(pluginEntry.desc)
@@ -167,12 +167,12 @@ struct PluginEntryModalView: View {
                             .lineLimit(10)
                             .padding([.bottom, .top], 1)
                     } else {
-                        Text("No description")
+                        Text(Localizable.PluginRepository.NoDescription.localized)
                             .font(.body)
                             .foregroundColor(Color(NSColor.secondaryLabelColor))
                             .padding([.bottom, .top], 1)
                     }
-                    Text("Dependencies")
+                    Text(Localizable.PluginRepository.DependenciesHeader.localized)
                         .font(.headline)
                     if let dep = pluginEntry.dependencies {
                         Text(dep.joined(separator: ","))
@@ -180,7 +180,7 @@ struct PluginEntryModalView: View {
                             .lineLimit(10)
                             .padding([.bottom, .top], 1)
                     } else {
-                        Text("No dependencies")
+                        Text(Localizable.PluginRepository.NoDependencies.localized)
                             .font(.body)
                             .foregroundColor(Color(NSColor.secondaryLabelColor))
                             .padding([.bottom, .top], 1)

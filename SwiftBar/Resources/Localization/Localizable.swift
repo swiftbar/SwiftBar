@@ -134,6 +134,9 @@ enum Localizable {
         case AboutVisitWebsite = "PF_ABOUT_VISIT_WEBSITE"
         case AboutContactUs = "PF_ABOUT_CONTACT_US"
         case ShellDefault = "PF_SHELL_DEFAULT"
+        case PluginDetailsVariablesHeader = "PF_PLUGIN_DETAILS_VARIABLES_HEADER"
+        case PluginDetailsSettingsHeader = "PF_PLUGIN_DETAILS_SETTINGS_HEADER"
+        case LaunchAtLoginToggle = "PF_LAUNCH_AT_LOGIN_TOGGLE"
     }
 
     enum PluginRepository: String {
@@ -149,6 +152,11 @@ enum Localizable {
         case InstallStatusFailed = "PR_INSTALL_STATUS_FAILED"
         case InstallStatusDownloading = "PR_INSTALL_STATUS_DOWNLOADING"
         case LoadFailedMessage = "PR_LOAD_FAILED_MESSAGE"
+        case NoDescription = "PR_NO_DESCRIPTION"
+        case DescriptionHeader = "PR_DESCRIPTION_HEADER"
+        case DependenciesHeader = "PR_DEPENDENCIES_HEADER"
+        case NoDependencies = "PR_NO_DEPENDENCIES"
+        case NoPluginsFound = "PR_NO_PLUGINS_FOUND"
     }
 
     enum Categories: String {
