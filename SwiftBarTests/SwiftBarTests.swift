@@ -6756,4 +6756,17 @@ struct WebViewTests {
         let webView = WebView.makeWebView()
         #expect(webView.value(forKey: "drawsBackground") as? Bool == false)
     }
+
+    @Test func webViewRestoresOpaqueBackgroundAfterPageLoads() async throws {
+        let webView = WebView.makeWebView()
+        let coordinator = WebView(request: URLRequest(url: try #require(URL(string: "about:blank")))).makeCoordinator()
+        webView.navigationDelegate = coordinator
+        webView.loadHTMLString("<p>No background</p>", baseURL: nil)
+
+        let deadline = Date().addingTimeInterval(10)
+        while webView.value(forKey: "drawsBackground") as? Bool == false, Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(webView.value(forKey: "drawsBackground") as? Bool == true)
+    }
 }

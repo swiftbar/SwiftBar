@@ -21,8 +21,13 @@ struct WebView: NSViewRepresentable {
     /// popover's material shows through until the page draws.
     static func makeWebView() -> WKWebView {
         let webView = WKWebView()
-        webView.setValue(false, forKey: "drawsBackground")
+        setDrawsBackground(false, on: webView)
         return webView
+    }
+
+    /// WebKit has no public macOS API for this setting.
+    private static func setDrawsBackground(_ drawsBackground: Bool, on webView: WKWebView) {
+        webView.setValue(drawsBackground, forKey: "drawsBackground")
     }
 
     func updateNSView(_ webView: WKWebView, context _: Context) {
@@ -41,6 +46,9 @@ struct WebView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
+            // Pages without their own background expect an opaque one: default
+            // black text would be unreadable on the popover's dark material.
+            WebView.setDrawsBackground(true, on: webView)
             if parent.zoomFactor != 1.0 {
                 applyZoom(to: webView, scale: parent.zoomFactor)
             }
