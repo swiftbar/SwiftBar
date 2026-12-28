@@ -1,5 +1,5 @@
 import AppKit
-let capturePath = CommandLine.arguments.dropFirst().first ?? "Scripts/release/.smoke-bar.png"
+let capturePath = CommandLine.arguments.dropFirst().first ?? "Scripts/release/smoke-bar.png"
 guard let img = NSImage(contentsOfFile: capturePath),
       let tiff = img.tiffRepresentation,
       let rep = NSBitmapImageRep(data: tiff)
