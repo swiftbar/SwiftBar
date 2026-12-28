@@ -207,6 +207,8 @@ final class TestPlugin: Plugin {
     var refreshEnv: [String: String] = [:]
     var terminateCallCount = 0
     var startCallCount = 0
+    var invokeCallCount = 0
+    var invokeResult: String?
     var refreshReasons: [PluginRefreshReason] = []
 
     var supportDirectoryName: String {
@@ -240,7 +242,10 @@ final class TestPlugin: Plugin {
     func terminate() {
         terminateCallCount += 1
     }
-    func invoke() -> String? { content }
+    func invoke() -> String? {
+        invokeCallCount += 1
+        return invokeResult ?? content
+    }
     func makeScriptExecutable(file: String) {}
     func refreshPluginMetadata() {}
     func writeStdin(_ input: String) throws {}
@@ -652,37 +657,32 @@ struct SwiftBarTests {
     }
 
     @Test func testShouldAttachMenuToBarItem_attachesWhenClicksNeedNoInterception() async throws {
-        #expect(MenubarItem.shouldAttachMenuToBarItem(titleHasAction: false, refreshesOnOpen: false))
+        #expect(MenubarItem.shouldAttachMenuToBarItem(titleHasAction: false))
     }
 
     @Test func testShouldAttachMenuToBarItem_detachesWhenTitleHasAction() async throws {
-        #expect(!MenubarItem.shouldAttachMenuToBarItem(titleHasAction: true, refreshesOnOpen: false))
-    }
-
-    @Test func testShouldAttachMenuToBarItem_detachesWhenPluginRefreshesOnOpen() async throws {
-        #expect(!MenubarItem.shouldAttachMenuToBarItem(titleHasAction: false, refreshesOnOpen: true))
-        #expect(!MenubarItem.shouldAttachMenuToBarItem(titleHasAction: true, refreshesOnOpen: true))
+        #expect(!MenubarItem.shouldAttachMenuToBarItem(titleHasAction: true))
     }
 
     @Test func testShouldAttachMenuToBarItem_attachesForPlainTitleLine() async throws {
         let params = MenuLineParameters(line: "Test")
         let titleHasAction = !MenubarItem.actionKinds(for: params).isEmpty
 
-        #expect(MenubarItem.shouldAttachMenuToBarItem(titleHasAction: titleHasAction, refreshesOnOpen: false))
+        #expect(MenubarItem.shouldAttachMenuToBarItem(titleHasAction: titleHasAction))
     }
 
     @Test func testShouldAttachMenuToBarItem_detachesForTitleLineWithBashAction() async throws {
         let params = MenuLineParameters(line: "Test | bash=/usr/bin/touch param1=/tmp/file terminal=false")
         let titleHasAction = !MenubarItem.actionKinds(for: params).isEmpty
 
-        #expect(!MenubarItem.shouldAttachMenuToBarItem(titleHasAction: titleHasAction, refreshesOnOpen: false))
+        #expect(!MenubarItem.shouldAttachMenuToBarItem(titleHasAction: titleHasAction))
     }
 
     @Test func testShouldAttachMenuToBarItem_attachesForTitleLineWithPlaceholderHref() async throws {
         let params = MenuLineParameters(line: "Test | href=.")
         let titleHasAction = !MenubarItem.actionKinds(for: params).isEmpty
 
-        #expect(MenubarItem.shouldAttachMenuToBarItem(titleHasAction: titleHasAction, refreshesOnOpen: false))
+        #expect(MenubarItem.shouldAttachMenuToBarItem(titleHasAction: titleHasAction))
     }
 
     @Test func testEventOpensMenuWithoutTitleAction_forRightClicks() async throws {
@@ -2447,7 +2447,7 @@ struct MenuBarCreationOrderTests {
 }
 
 struct RefreshReasonContentSyncTests {
-    // Issue #453: When invoke() is called directly (as in refreshAndShowMenu),
+    // Issue #453: When invoke() is called directly (as when a menu opens),
     // plugin.content must be updated to prevent subsequent scheduled refreshes
     // from being suppressed by the didSet guard.
     @Test func testContentDidSetGuardSuppressesIdenticalContent() throws {
@@ -2574,10 +2574,66 @@ struct MenubarItemMenuAttachmentTests {
         #expect(item.barItem.menu == nil)
     }
 
-    @MainActor @Test func testMenuAttachment_detachedForRefreshOnOpenExecutable() throws {
+    // A detached menu needs a second click when another menu is open (#616).
+    @MainActor @Test func testMenuAttachment_attachedForRefreshOnOpenExecutable() throws {
         let item = makeMenuBarItem(content: "Title\n---\nRow", metadata: PluginMetadata(refreshOnOpen: true))
 
+        #expect(item.barItem.menu === item.statusBarMenu)
+    }
+
+    @MainActor @Test func testRefreshOnOpen_updatesMenuOnceBeforeItOpens() throws {
+        let item = makeMenuBarItem(content: "Title\n---\nBefore", metadata: PluginMetadata(refreshOnOpen: true))
+        let plugin = try #require(item.plugin as? TestPlugin)
+        plugin.invokeResult = "Title\n---\nAfter"
+        item.optionKeyIsPressed = { false }
+
+        item.menuNeedsUpdate(item.statusBarMenu)
+        #expect(plugin.invokeCallCount == 1)
+        #expect(plugin.lastRefreshReason == .MenuOpen)
+        #expect(item.statusBarMenu.items.contains { $0.title == "After" })
+
+        item.menuWillOpen(item.statusBarMenu)
+        item.menuNeedsUpdate(item.statusBarMenu)
+        #expect(plugin.invokeCallCount == 1)
+
+        item.menuDidClose(item.statusBarMenu)
+        item.menuNeedsUpdate(item.statusBarMenu)
+        #expect(plugin.invokeCallCount == 2)
+    }
+
+    @MainActor @Test func testRefreshOnOpen_ignoresPluginsWithoutTheFlag() throws {
+        let item = makeMenuBarItem(content: "Title\n---\nRow")
+        let plugin = try #require(item.plugin as? TestPlugin)
+
+        item.menuNeedsUpdate(item.statusBarMenu)
+        #expect(plugin.invokeCallCount == 0)
+    }
+
+    @MainActor @Test func testRefreshOnOpen_keepsMenuAttachedUntilItCloses() throws {
+        let item = makeMenuBarItem(content: "Title\n---\nRow", metadata: PluginMetadata(refreshOnOpen: true))
+        let plugin = try #require(item.plugin as? TestPlugin)
+        plugin.invokeResult = "Title | bash=/bin/echo\n---\nRow"
+        item.optionKeyIsPressed = { false }
+
+        item.menuNeedsUpdate(item.statusBarMenu)
+        item.menuWillOpen(item.statusBarMenu)
+        #expect(item.barItem.menu === item.statusBarMenu)
+
+        item.menuDidClose(item.statusBarMenu)
         #expect(item.barItem.menu == nil)
+    }
+
+    @MainActor @Test func testRefreshOnOpen_remembersOptionKeyReleasedWhilePluginRuns() throws {
+        let item = makeMenuBarItem(content: "Title\n---\nRow", metadata: PluginMetadata(refreshOnOpen: true))
+        let plugin = try #require(item.plugin as? TestPlugin)
+        plugin.invokeResult = "Title\n---\nRow"
+        item.optionKeyIsPressed = { true }
+        item.menuNeedsUpdate(item.statusBarMenu)
+
+        item.optionKeyIsPressed = { false }
+        item.menuWillOpen(item.statusBarMenu)
+        #expect(item.showsAllStandardItemsWhileOpen)
+        item.menuDidClose(item.statusBarMenu)
     }
 
     @MainActor @Test func testMenuAttachment_followsTitleChangesAcrossUpdates() throws {
@@ -2588,22 +2644,6 @@ struct MenubarItemMenuAttachmentTests {
         #expect(item.barItem.menu == nil)
 
         item._updateMenu(content: "Title\n---\nRow")
-        #expect(item.barItem.menu === item.statusBarMenu)
-    }
-
-    @MainActor @Test func testMenuAttachment_followsRefreshOnOpenMetadataChangeWithoutTitleChange() throws {
-        let content = "Title\n---\nRow"
-        let item = makeMenuBarItem(content: content)
-        #expect(item.barItem.menu === item.statusBarMenu)
-
-        // Same content: the incremental path skips setMenuTitle, so the
-        // update itself must resync the attachment.
-        item.plugin?.metadata = PluginMetadata(refreshOnOpen: true)
-        item._updateMenu(content: content)
-        #expect(item.barItem.menu == nil)
-
-        item.plugin?.metadata = PluginMetadata(refreshOnOpen: false)
-        item._updateMenu(content: content)
         #expect(item.barItem.menu === item.statusBarMenu)
     }
 
@@ -6676,7 +6716,7 @@ struct WakeRefreshRetryTests {
         let firstOperation = plugin.operation
         #expect(await waitUntil { plugin.operation !== firstOperation })
 
-        // What refreshAndShowMenu does: cancel the pending run, invoke on
+        // What opening a refreshOnOpen menu does: cancel the pending run, invoke on
         // the spot, and assign the fresh content.
         plugin.operation?.cancel()
         plugin.lastRefreshReason = .MenuOpen

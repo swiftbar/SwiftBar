@@ -48,6 +48,8 @@ class MenubarItem: NSObject {
     var isDefault = false
     var isOpen = false
     var refreshOnClose = false
+    /// AppKit is about to open the attached menu, so it must stay attached.
+    private var isPreparingToOpen = false
     var hotKeys: [HotKey] = []
     var hotkeyTrigger: Bool = false
     var showsAllStandardItemsWhileOpen = false
@@ -238,6 +240,19 @@ class MenubarItem: NSObject {
 }
 
 extension MenubarItem: NSMenuDelegate {
+    /// AppKit asks for updates right before opening the menu, which is the
+    /// last chance to change its items. `NSMenu.update()` asks as well, so
+    /// updates of an already open menu must not run the plugin again.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusBarMenu, refreshOnOpen, plugin?.type == .Executable,
+              !isOpen, !isPreparingToOpen else { return }
+        // The option key may be released while the plugin runs.
+        pendingOptionClickReveal = pendingOptionClickReveal || (!hotkeyTrigger && optionKeyIsPressed())
+        isPreparingToOpen = true
+        defer { isPreparingToOpen = false }
+        refreshBeforeOpening()
+    }
+
     func menuWillOpen(_: NSMenu) {
         isOpen = true
         showsAllStandardItemsWhileOpen = pendingOptionClickReveal || (!hotkeyTrigger && optionKeyIsPressed())
@@ -612,9 +627,8 @@ extension MenubarItem {
     func _updateMenu(content: String?) {
         dispatchPrecondition(condition: .onQueue(.main))
         barItem.button?.appearsDisabled = false
-        // The attachment decision depends on plugin metadata (refreshOnOpen,
-        // type), which can change without a title change — the incremental
-        // path skips setMenuTitle then, so re-sync on every content update.
+        // The incremental path can skip setMenuTitle, so re-sync the menu
+        // attachment on every content update.
         defer { syncMenuAttachment() }
 
         if plugin?.lastState == .Failed {
@@ -1920,7 +1934,7 @@ extension MenubarItem {
             // performClick runs menu tracking synchronously, so menuWillOpen
             // sees the flag before the defer clears it; it is an instance
             // flag rather than an argument because it must also survive
-            // refreshAndShowMenu's synchronous plugin invocation. The defer
+            // menuNeedsUpdate's synchronous plugin invocation. The defer
             // keeps it from leaking into a later open — one that must
             // suppress the reveal, like a hotkey open — when no menu
             // tracking starts to consume it.
@@ -1975,7 +1989,7 @@ extension MenubarItem {
     }
 
     /// Opens the menu for items on the detached path (title line with its
-    /// own click action, or refreshOnOpen executables). Known limitation:
+    /// own click action). Known limitation:
     /// because the button action dispatches on mouse up, the menu opens on
     /// release, and press-drag-release cannot select an item here — a menu
     /// opened programmatically cannot adopt an already-held press, and
@@ -1988,15 +2002,11 @@ extension MenubarItem {
     /// overridable, and a stub is the only way to drive the click handler
     /// without starting real menu tracking.
     @objc func showMenu() {
-        if refreshOnOpen, plugin?.type == .Executable {
-            refreshAndShowMenu()
-            return
-        }
         barItem.menu = statusBarMenu
         barItem.button?.performClick(nil)
     }
 
-    func refreshAndShowMenu() {
+    private func refreshBeforeOpening() {
         dispatchPrecondition(condition: .onQueue(.main))
         os_log("Refreshing for refreshOnOpen plugin", log: Log.plugin, type: .info)
         // Cancel any in-flight or pending run (e.g. a scheduled wake-refresh
@@ -2016,8 +2026,6 @@ extension MenubarItem {
         {
             timerPlugin.enableTimer()
         }
-        barItem.menu = statusBarMenu
-        barItem.button?.performClick(nil)
     }
 
     /// Attaches the status bar menu directly to the status item whenever
@@ -2025,22 +2033,22 @@ extension MenubarItem {
     /// owns the whole click natively, so press-drag-release on a menu item
     /// runs its action (#559) — opening the detached menu with a simulated
     /// `performClick(nil)` starts a tracking session that never sees the
-    /// still-held physical press and ignores the release. The menu stays
-    /// detached when the title line has its own click action (a left click
-    /// must run it instead of opening the menu) or when the plugin must
-    /// regenerate its content before the menu is shown (`refreshOnOpen`);
-    /// those keep the `barItemClicked`/`showMenu` path.
+    /// still-held physical press and ignores the release. It also lets a
+    /// click move straight from another open menu to this one (#616). The
+    /// menu stays detached when the title line has its own click action (a
+    /// left click must run it instead of opening the menu); those keep the
+    /// `barItemClicked`/`showMenu` path. `refreshOnOpen` plugins regenerate
+    /// their content in `menuNeedsUpdate`.
     func syncMenuAttachment() {
-        guard !isOpen else { return }
+        guard !isOpen, !isPreparingToOpen else { return }
         let attach = Self.shouldAttachMenuToBarItem(
-            titleHasAction: !Self.actionKinds(for: MenuLineParameters(line: currentTitleLine)).isEmpty,
-            refreshesOnOpen: refreshOnOpen && plugin?.type == .Executable
+            titleHasAction: !Self.actionKinds(for: MenuLineParameters(line: currentTitleLine)).isEmpty
         )
         barItem.menu = attach ? statusBarMenu : nil
     }
 
-    static func shouldAttachMenuToBarItem(titleHasAction: Bool, refreshesOnOpen: Bool) -> Bool {
-        !titleHasAction && !refreshesOnOpen
+    static func shouldAttachMenuToBarItem(titleHasAction: Bool) -> Bool {
+        !titleHasAction
     }
 
     func dimOnManualRefresh() {
