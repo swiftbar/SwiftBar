@@ -8,6 +8,9 @@ class FoldableMenuItemView: NSView {
 
     private enum Layout {
         static let itemHeight: CGFloat = 22
+        /// Every fold header measures native rows when the menu opens, so
+        /// a long menu must not be scanned in full each time.
+        static let referenceRowLimit = 20
         static let maxIconSize = NSSize(width: 18, height: 16)
         static let chevronSize = NSSize(width: 10, height: 12)
         static let leadingPadding: CGFloat = 18
@@ -173,7 +176,7 @@ class FoldableMenuItemView: NSView {
         var referenceMenu: NSMenu? = menu
         var nativeHeight: CGFloat?
         while let candidate = referenceMenu, nativeHeight == nil {
-            nativeHeight = candidate.items.compactMap { item -> CGFloat? in
+            nativeHeight = candidate.items.lazy.compactMap { item -> CGFloat? in
                 guard item.view == nil, item.image == nil, !item.isHidden, !item.isSeparatorItem,
                       !(item.attributedTitle?.string ?? item.title).contains("\n") else { return nil }
                 if let title = item.attributedTitle, title.containsAttachments(in: NSRange(0 ..< title.length)) { return nil }
@@ -181,7 +184,7 @@ class FoldableMenuItemView: NSView {
                 if #available(macOS 14.4, *), item.subtitle?.isEmpty == false { return nil }
                 let height = item.accessibilityFrame().height
                 return height > 1 ? height : nil
-            }.min()
+            }.prefix(Layout.referenceRowLimit).min()
             referenceMenu = candidate.supermenu
         }
         // shortcut: all-custom menus without native ancestors keep the legacy height until AppKit exposes menu spacing.
