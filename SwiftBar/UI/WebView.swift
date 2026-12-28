@@ -11,9 +11,23 @@ struct WebView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WKWebView {
-        let webView = WKWebView()
+        let webView = Self.makeWebView()
         webView.navigationDelegate = context.coordinator
         return webView
+    }
+
+    /// A WKWebView paints opaque white until the page's first paint, which flashes
+    /// in dark mode every time the popover opens. Without its own background the
+    /// popover's material shows through until the page draws.
+    static func makeWebView() -> WKWebView {
+        let webView = WKWebView()
+        setDrawsBackground(false, on: webView)
+        return webView
+    }
+
+    /// WebKit has no public macOS API for this setting.
+    private static func setDrawsBackground(_ drawsBackground: Bool, on webView: WKWebView) {
+        webView.setValue(drawsBackground, forKey: "drawsBackground")
     }
 
     func updateNSView(_ webView: WKWebView, context _: Context) {
@@ -32,6 +46,9 @@ struct WebView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
+            // Pages without their own background expect an opaque one: default
+            // black text would be unreadable on the popover's dark material.
+            WebView.setDrawsBackground(true, on: webView)
             if parent.zoomFactor != 1.0 {
                 applyZoom(to: webView, scale: parent.zoomFactor)
             }
