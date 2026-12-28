@@ -15,7 +15,7 @@ struct AboutSettingsView: View {
                             .font(.title3)
                             .bold()
                     }
-                    Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
+                    Text("\(Localizable.Preferences.PluginDetailsVersion.localized) \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                         .font(.subheadline)
                     Text("Copyright ©2020-2026 Ameba Labs. All rights reserved.")
                         .font(.footnote)
@@ -26,10 +26,10 @@ struct AboutSettingsView: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Visit our Website", action: {
+                Button(Localizable.Preferences.AboutVisitWebsite.localized, action: {
                     NSWorkspace.shared.open(URL(string: "https://swiftbar.app")!)
                 })
-                Button("Contact Us", action: {
+                Button(Localizable.Preferences.AboutContactUs.localized, action: {
                     NSWorkspace.shared.open(URL(string: "mailto:info@swiftbar.app")!)
                 })
             }.padding(.top, 10)
