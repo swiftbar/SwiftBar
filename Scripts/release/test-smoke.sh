@@ -39,13 +39,13 @@ cp Scripts/release/.smoke-icon.png "$fixture_root/wrong.png"
 run_smoke() { just --justfile "$repo/Justfile" --working-directory "$fixture" smoke-test; }
 assert_cleanup() {
     grep -qx cleanup "$SMOKE_TEST_LOG"
-    test ! -e Scripts/release/.smoke-bar.png
+    test ! -e Scripts/release/smoke-bar.png
     test ! -e Scripts/release/.smoke-icon.png
     test ! -d "$(cat "$SMOKE_TEST_LOG.plugin-directory")"
 }
 
 # Preexisting screenshots must not hide a failed new capture.
-cp "$fixture_root/good.png" Scripts/release/.smoke-bar.png
+cp "$fixture_root/good.png" Scripts/release/smoke-bar.png
 export SMOKE_TEST_IMAGE=""
 if run_smoke > "$fixture_root/missing.log" 2>&1; then echo 'ERROR: missing capture accepted'; exit 1; fi
 grep -q 'ERROR: no screen capture was written' "$fixture_root/missing.log"
