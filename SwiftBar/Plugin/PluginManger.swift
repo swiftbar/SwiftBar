@@ -247,6 +247,16 @@ func syncFilePlugins(existingFilePlugins: [Plugin], freshFilePlugins: [URL], pre
     )
 }
 
+/// macOS places each new status item to the left of the existing ones, so items
+/// are created in reverse to read alphabetically from left to right. Items with
+/// a position saved by macOS keep it regardless of creation order.
+func menuBarCreationOrder(_ plugins: [Plugin]) -> [Plugin] {
+    plugins.sorted { first, second in
+        let nameOrder = first.name.localizedCaseInsensitiveCompare(second.name)
+        return nameOrder == .orderedSame ? first.id > second.id : nameOrder == .orderedDescending
+    }
+}
+
 func mergePluginsPreservingOrder(existingPlugins: [Plugin], removedPluginIDs: Set<PluginID>, reloadedFilePlugins: [Plugin], newShortcutPlugins: [ShortcutPlugin]) -> [Plugin] {
     let reloadedPluginsBySyncPath = Dictionary(uniqueKeysWithValues: reloadedFilePlugins.map { (pluginSyncPath(for: $0), $0) })
     let reloadedPluginSyncPaths = Set(reloadedFilePlugins.map { pluginSyncPath(for: $0) })
@@ -364,12 +374,7 @@ class PluginManager: ObservableObject {
         os_log("Plugins did change, updating menu bar...", log: Log.plugin)
         let enabledIDs = Set(enabledPlugins.map(\.id))
 
-        let pluginsInMenuBarOrder = enabledPlugins.sorted { first, second in
-            let nameOrder = first.name.localizedCaseInsensitiveCompare(second.name)
-            return nameOrder == .orderedSame ? first.id < second.id : nameOrder == .orderedDescending
-        }
-
-        for plugin in pluginsInMenuBarOrder {
+        for plugin in menuBarCreationOrder(enabledPlugins) {
             if let existingMenuBarItem = menuBarItems[plugin.id] {
                 if existingMenuBarItem.plugin !== plugin {
                     existingMenuBarItem.replacePlugin(plugin)
