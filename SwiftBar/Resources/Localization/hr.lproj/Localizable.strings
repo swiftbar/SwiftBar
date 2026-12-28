@@ -68,8 +68,9 @@
 "PF_PLUGIN_DETAILS_VERSION" = "Verzija";
 "PF_PLUGIN_DETAILS_SCHEDULE" = "Raspored";
 "PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Sakrij stavke izbornika";
-"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Pokreni u Terminalu";
-"PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Zadnje aktualiziranje";
+"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "U Terminalu";
+"PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Aktualizirano";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Deaktiviraj";
 "PF_PLUGIN_DETAILS_VARIABLES" = "Varijable dodatka";
 "PF_PLUGIN_DETAILS_RESET" = "Resetiraj";
 "PF_PLUGIN_DETAILS_SAVE" = "Spremi u datoteku dodatka";

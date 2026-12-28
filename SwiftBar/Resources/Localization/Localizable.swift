@@ -90,6 +90,7 @@ enum Localizable {
         case PluginDetailsHideMenuItems = "PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS"
         case PluginDetailsHideRunInTerminal = "PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL"
         case PluginDetailsHideLastUpdated = "PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED"
+        case PluginDetailsHideDisablePlugin = "PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN"
         case PluginDetailsVariables = "PF_PLUGIN_DETAILS_VARIABLES"
         case PluginDetailsReset = "PF_PLUGIN_DETAILS_RESET"
         case PluginDetailsSave = "PF_PLUGIN_DETAILS_SAVE"

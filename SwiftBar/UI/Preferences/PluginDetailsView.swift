@@ -99,7 +99,7 @@ struct PluginDetailsView: View {
                                                     state: $md.hideSwiftBar,
                                                     width: width * screenProportion)
 
-                            PluginDetailsToggleView(label: Localizable.MenuBar.DisablePlugin.localized,
+                            PluginDetailsToggleView(label: Localizable.Preferences.PluginDetailsHideDisablePlugin.localized,
                                                     state: $md.hideDisablePlugin,
                                                     width: width * screenProportion)
                         }

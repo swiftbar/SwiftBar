@@ -68,8 +68,9 @@
 "PF_PLUGIN_DETAILS_VERSION" = "Версия";
 "PF_PLUGIN_DETAILS_SCHEDULE" = "Расписание";
 "PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Скрыть пункты меню";
-"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Запустить в Терминале";
-"PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Последнее обновление";
+"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "В Терминале";
+"PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Обновлено";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Отключить";
 "PF_PLUGIN_DETAILS_VARIABLES" = "Переменные плагина";
 "PF_PLUGIN_DETAILS_RESET" = "Сбросить";
 "PF_PLUGIN_DETAILS_SAVE" = "Сохранить в файл плагина";

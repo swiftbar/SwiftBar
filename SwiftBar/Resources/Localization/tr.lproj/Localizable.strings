@@ -70,6 +70,7 @@
 "PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Menü Öğelerini Gizle";
 "PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Terminal’de Çalıştır";
 "PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Son Güncelleme";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Devre Dışı Bırak";
 "PF_PLUGIN_DETAILS_VARIABLES" = "Eklenti Değişkenleri";
 "PF_PLUGIN_DETAILS_RESET" = "Sıfırla";
 "PF_PLUGIN_DETAILS_SAVE" = "Eklenti Dosyasına Kaydet";

@@ -68,8 +68,9 @@
 "PF_PLUGIN_DETAILS_VERSION" = "Version";
 "PF_PLUGIN_DETAILS_SCHEDULE" = "Zeitplan";
 "PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Menüeinträge ausblenden";
-"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Im Terminal ausführen";
+"PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Im Terminal";
 "PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Zuletzt aktualisiert";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Plugin deaktivieren";
 "PF_PLUGIN_DETAILS_VARIABLES" = "Plugin-Variablen";
 "PF_PLUGIN_DETAILS_RESET" = "Zurücksetzen";
 "PF_PLUGIN_DETAILS_SAVE" = "In Plugin-Datei sichern";

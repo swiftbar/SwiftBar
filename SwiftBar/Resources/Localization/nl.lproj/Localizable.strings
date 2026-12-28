@@ -70,6 +70,7 @@
 "PF_PLUGIN_DETAILS_HIDE_MENU_ITEMS" = "Verberg menuonderdelen";
 "PF_PLUGIN_DETAILS_HIDE_RUN_IN_TERMINAL" = "Voer uit in Terminal";
 "PF_PLUGIN_DETAILS_HIDE_LAST_UPDATED" = "Laatst bijgewerkt";
+"PF_PLUGIN_DETAILS_HIDE_DISABLE_PLUGIN" = "Schakel uit";
 "PF_PLUGIN_DETAILS_VARIABLES" = "Plug-invariabelen";
 "PF_PLUGIN_DETAILS_RESET" = "Herstel";
 "PF_PLUGIN_DETAILS_SAVE" = "Bewaar in plug-inbestand";
