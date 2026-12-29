@@ -178,6 +178,24 @@ struct PluginFolderLoadingTests {
         withExtendedLifetime(observer) {}
     }
 
+    @Test func choosingTheSameFolderAgainKeepsPluginsRunning() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        try folder.add("a.1s.sh", "#!/bin/sh\necho run >> \"$0.runs\"\necho a\n")
+        try folder.add(".swiftbarignore", "*.runs\n")
+        let manager = makeManager(folder.url)
+        defer { unload(manager) }
+        manager.loadPlugins()
+        let plugin = try #require(manager.plugins.first)
+        func runs() -> Int { ((try? String(contentsOf: folder.url.appendingPathComponent("a.1s.sh.runs"))) ?? "").split(separator: "\n").count }
+        try await waitForPluginCondition { runs() > 0 }
+
+        manager.pluginFolderChosen()
+        #expect(manager.plugins.first === plugin)
+        let count = runs()
+        try await waitForPluginCondition { runs() > count + 1 }
+    }
+
     @Test func changesInSubfoldersReloadPlugins() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }

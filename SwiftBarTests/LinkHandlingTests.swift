@@ -498,6 +498,19 @@ struct LinkHandlingTests {
         }
     }
 
+    /// Older versions used the file name as the ID of a streamable plugin.
+    @Test func notificationsOfOlderVersionsStillWork() async throws {
+        let (app, manager) = makeApp()
+        let plugin = TestPlugin(id: "/tmp/stream.sh", file: "/tmp/stream.sh", type: .Streamable)
+        manager.plugins = [plugin]
+        let params = try #require(notificationCommandParameters(from: ["bash": "/usr/bin/true", "terminal": "false", "refresh": "true"]))
+        let payload: [AnyHashable: Any] = [SystemNotificationName.pluginID: "stream.sh", SystemNotificationName.command: try #require(params.json)]
+        try await withPrompt({ _ in .runOnce }) {
+            app.handleNotificationResponse(userInfo: payload) {}
+            try await waitForPluginCondition { plugin.refreshReasons == [.NotificationAction] }
+        }
+    }
+
     /// Plugins depend on the main queue, so it has to work while the user decides.
     @Test func mainQueueKeepsRunningDuringNotificationAlerts() async throws {
         let (app, manager) = makeApp()

@@ -523,7 +523,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
             lastHandledEventDate = Date()
 
             guard let pluginID = payload[SystemNotificationName.pluginID] as? String,
-                  let plugin = pluginManager?.plugins.first(where: { $0.id == pluginID }),
+                  // Notifications of older versions hold the file name of a streamable plugin.
+                  let plugin = pluginManager?.plugins.first(where: { $0.id == pluginID }) ?? pluginManager?.getPluginByNameOrID(identifier: pluginID),
                   plugin.enabled else { return }
 
             if let urlString = payload[SystemNotificationName.url] as? String,
@@ -545,10 +546,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
                 }
                 // The alert has to open outside of this block, see LinkConsentQueue.
                 RunLoop.main.perform(inModes: [.common]) {
-                    LinkConsentQueue.shared.perform(key: ["notify", pluginID, command]) { [self] in
+                    LinkConsentQueue.shared.perform(key: ["notify", plugin.id, command]) { [self] in
                         guard LinkCommandApproval.shared.isAllowed(command),
                               // The plugin may have been reloaded or disabled while the user decided.
-                              let plugin = pluginManager?.plugins.first(where: { $0.id == pluginID }), plugin.enabled else { return }
+                              let plugin = pluginManager?.plugins.first(where: { $0.id == plugin.id }), plugin.enabled else { return }
                         runNotificationCommand(command, params: params, plugin: plugin)
                     }
                 }

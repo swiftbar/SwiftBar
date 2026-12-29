@@ -895,6 +895,18 @@ class PluginManager: ObservableObject {
         pluginInvokeQueue.cancelAllOperations()
     }
 
+    /// Loads the chosen folder, which can be the current one again.
+    func pluginFolderChosen() {
+        warnedDirectoryURL = nil
+        let previousPlugins = plugins
+        terminateAllPlugins()
+        loadPlugins()
+        // Loading starts only new plugins, and Shortcuts do not depend on the folder.
+        for plugin in enabledPlugins where previousPlugins.contains(where: { $0 === plugin }) {
+            plugin.start()
+        }
+    }
+
     func updateSwiftBarIcons() {
         menuBarItems.values.forEach { $0.updateSwiftBarIcon() }
     }

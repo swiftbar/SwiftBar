@@ -247,6 +247,7 @@ struct StreamContentParserTests {
     }
 }
 
+@Suite(.serialized)
 @MainActor
 struct StreamableLifecycleTests {
     private func makeScript(_ body: String) throws -> URL {

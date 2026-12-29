@@ -553,9 +553,7 @@ class AppShared: NSObject {
         }
 
         PreferencesStore.shared.pluginDirectoryPath = url.path
-        delegate.pluginManager.warnedDirectoryURL = nil
-        delegate.pluginManager.terminateAllPlugins()
-        delegate.pluginManager.loadPlugins()
+        delegate.pluginManager.pluginFolderChosen()
         delegate.pluginManager.scheduleSystemReport(reason: "plugin-folder-changed")
     }
 
