@@ -148,6 +148,12 @@ struct LinkCommand: Codable, Hashable {
     let command: String
     let arguments: [String]
 
+    /// Compares bytes, because String equality treats some other characters as `;` or a backtick.
+    static func == (lhs: LinkCommand, rhs: LinkCommand) -> Bool {
+        lhs.kind == rhs.kind && lhs.command.utf8.elementsEqual(rhs.command.utf8) &&
+            lhs.arguments.elementsEqual(rhs.arguments) { $0.utf8.elementsEqual($1.utf8) }
+    }
+
     /// The exact command, one argument per line. Nothing in it can pass as
     /// another argument, change the text direction or stay invisible.
     var displayText: String {
@@ -221,7 +227,8 @@ struct LinkParameterRequest: Hashable {
 }
 
 /// Decides whether values from a link may reach a plugin. Always Allow is
-/// remembered for the plugin and the names, not for the values.
+/// remembered for the plugin and the exact values: a harmless value says nothing
+/// about the next one for the same name.
 final class LinkParameterApproval {
     static let shared = LinkParameterApproval()
     private let prefs: PreferencesStore
@@ -234,7 +241,11 @@ final class LinkParameterApproval {
 
     /// Whether there is nothing to ask about.
     func isRemembered(_ request: LinkParameterRequest) -> Bool {
-        Set(request.parameters.keys).isSubset(of: prefs.allowedLinkParameters[request.pluginID] ?? [])
+        let allowedValues = prefs.allowedLinkParameters[request.pluginID] ?? [:]
+        return request.parameters.allSatisfy { name, value in
+            // String equality treats some other characters as `;` or a backtick, so compare bytes.
+            allowedValues[name]?.contains { $0.utf8.elementsEqual(value.utf8) } == true
+        }
     }
 
     func isAllowed(_ request: LinkParameterRequest) -> Bool {
@@ -248,8 +259,12 @@ final class LinkParameterApproval {
         case .runOnce:
             return true
         case .alwaysAllow:
-            let names = Set(prefs.allowedLinkParameters[request.pluginID] ?? []).union(request.parameters.keys)
-            prefs.allowedLinkParameters[request.pluginID] = names.sorted()
+            var allowedValues = prefs.allowedLinkParameters[request.pluginID] ?? [:]
+            for (name, value) in request.parameters {
+                allowedValues[name, default: []].removeAll { $0.utf8.elementsEqual(value.utf8) }
+                allowedValues[name, default: []].append(value)
+            }
+            prefs.allowedLinkParameters[request.pluginID] = allowedValues
             return true
         }
     }

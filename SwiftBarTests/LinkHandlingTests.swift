@@ -164,6 +164,20 @@ struct LinkHandlingTests {
         }
     }
 
+    @Test func rememberedCommandsDoNotMatchLookalikeCharacters() async {
+        var decision = LinkCommandApproval.Decision.alwaysAllow
+        await withPrompt({ _ in decision }) {
+            // U+037E equals `;` and U+1FEF equals a backtick for String.
+            let id = UUID().uuidString
+            let approval = LinkCommandApproval.shared
+            #expect(approval.isAllowed(LinkCommand(kind: .bash, command: "\(id)\u{37E}", arguments: ["\u{1FEF}"])))
+            decision = .cancel
+            #expect(approval.isAllowed(LinkCommand(kind: .bash, command: "\(id)\u{37E}", arguments: ["\u{1FEF}"])))
+            #expect(!approval.isAllowed(LinkCommand(kind: .bash, command: "\(id);", arguments: ["\u{1FEF}"])))
+            #expect(!approval.isAllowed(LinkCommand(kind: .bash, command: "\(id)\u{37E}", arguments: ["`"])))
+        }
+    }
+
     @Test func menuCommandsAskOnlyForLinkContent() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -569,7 +583,15 @@ struct LinkHandlingTests {
         let value = "x[$(touch \(marker.path))]"
         components.queryItems = [URLQueryItem(name: "name", value: "sum.sh"), URLQueryItem(name: "total", value: value)]
         var requests: [LinkParameterRequest] = []
-        try await withParameterPrompt({ requests.append($0); return .cancel }) {
+        var decision = LinkCommandApproval.Decision.alwaysAllow
+        try await withParameterPrompt({ requests.append($0); return decision }) {
+            // Consent to a harmless value does not cover another one.
+            try open("swiftbar://refreshplugin?name=sum.sh&total=1", in: app)
+            try await waitForPluginOperation(plugin.operation)
+            #expect(requests.map(\.parameters) == [["total": "1"]])
+            requests = []
+            decision = .cancel
+
             try open(try #require(components.string), in: app)
             #expect(requests == [LinkParameterRequest(pluginID: plugin.id, pluginName: "sum", parameters: ["total": value])])
             #expect(plugin.lastRefreshReason == .URLScheme)
@@ -579,7 +601,7 @@ struct LinkHandlingTests {
         }
     }
 
-    @Test func parameterConsentIsRememberedPerPluginAndName() async throws {
+    @Test func parameterConsentIsRememberedPerPluginNameAndValue() async throws {
         let (plugin, root) = try makePlugin("# <swiftbar.refreshParams>LISTED</swiftbar.refreshParams>\necho $CITY $UNIT\n")
         defer { try? FileManager.default.removeItem(at: root) }
         plugin.metadata = PluginMetadata(refreshParams: ["LISTED"])
@@ -605,17 +627,46 @@ struct LinkHandlingTests {
             #expect(refresh("CITY=a", plugin: plugin) == ["CITY": "a"])
             #expect(requests.count == 3)
             decision = .cancel
-            #expect(refresh("CITY=other", plugin: plugin) == ["CITY": "other"])
+            #expect(refresh("CITY=a", plugin: plugin) == ["CITY": "a"])
             #expect(requests.count == 3)
+            #expect(refresh("CITY=other", plugin: plugin) == [:])
+            #expect(requests.count == 4)
             #expect(refresh("CITY=a&UNIT=b", plugin: plugin) == [:])
             #expect(refresh("CITY=a", plugin: other) == [:])
-            #expect(requests.count == 5)
+            #expect(requests.count == 6)
+            #expect(requests[4].parameters == ["CITY": "a", "UNIT": "b"])
+
+            // U+037E equals `;` for String.
+            decision = .alwaysAllow
+            #expect(refresh("UNIT=%CD%BE", plugin: other) == ["UNIT": "\u{37E}"])
+            decision = .cancel
+            #expect(refresh("UNIT=%3B", plugin: other) == [:])
+            #expect(requests.count == 8)
+
+            // Several approved values of one name stay valid side by side.
+            decision = .alwaysAllow
+            #expect(refresh("CITY=other&UNIT=b", plugin: plugin) == ["CITY": "other", "UNIT": "b"])
+            decision = .cancel
+            #expect(refresh("CITY=a&UNIT=b", plugin: plugin) == ["CITY": "a", "UNIT": "b"])
+            #expect(requests.count == 9)
 
             #expect(PreferencesStore.shared.hasLinkPermissions)
             PreferencesStore.shared.resetLinkPermissions()
             #expect(!PreferencesStore.shared.hasLinkPermissions)
             #expect(refresh("CITY=a", plugin: plugin) == [:])
-            #expect(requests.count == 6)
+            #expect(requests.count == 10)
+        }
+    }
+
+    @Test func malformedStoredConsentReadsAsEmpty() throws {
+        let prefs = PreferencesStore.shared
+        let original = prefs.allowedLinkParameters
+        defer { prefs.allowedLinkParameters = original }
+        let request = LinkParameterRequest(pluginID: "a", pluginName: "a", parameters: ["CITY": "x"])
+        for stored in ["text", 1, ["a"], ["a": ["CITY"]], ["a": ["CITY": "x"]], ["a": ["CITY": [1]]]] as [Any] {
+            UserDefaults.standard.set(stored, forKey: "AllowedLinkParameters")
+            #expect(prefs.allowedLinkParameters.isEmpty)
+            #expect(!LinkParameterApproval(prompt: { _ in .cancel }).isAllowed(request))
         }
     }
 

@@ -351,7 +351,7 @@ SwiftBar passes additional parameters of `refreshplugin` to that one run of the 
 
 SwiftBar passes listed parameters without asking. Treat their values as untrusted: quote them, and never use them in shell arithmetic such as `$((MYPLUGIN_COUNT + 1))`, which can run commands from the value.
 
-SwiftBar asks before it passes a parameter the plugin does not list, and shows its name and value. Always Allow remembers the name for this plugin. If you cancel, the plugin refreshes without these values. SwiftBar ignores and logs a parameter, without asking, if its name:
+SwiftBar asks before it passes a parameter the plugin does not list, and shows its name and value. Always Allow remembers the exact name and value for this plugin, so another value asks again. List the parameters whose values vary. If you cancel, the plugin refreshes without these values. SwiftBar ignores and logs a parameter, without asking, if its name:
 
 * is not a valid variable name: letters, digits and `_`, not starting with a digit
 * is `name`, `plugin` or `index`
