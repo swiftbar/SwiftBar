@@ -1401,10 +1401,20 @@ extension MenubarItem {
         hotKeys.removeAll()
     }
 
+    /// Content that came through a link must not claim system-wide shortcuts.
+    private var allowsGlobalHotKeys: Bool {
+        (plugin as? EphemeralPlugin)?.isFromLink != true
+    }
+
+    /// Commands of link-created content run only with the user's consent.
+    private func isCommandAllowed(_ command: LinkCommand) -> Bool {
+        (plugin as? EphemeralPlugin)?.isFromLink != true || LinkCommandApproval.shared.isAllowed(command)
+    }
+
     private func syncHotKeys() {
         removeHotKeys()
 
-        if let title = titleLines.first, let kc = MenuLineParameters(line: title).shortcut {
+        if allowsGlobalHotKeys, let title = titleLines.first, let kc = MenuLineParameters(line: title).shortcut {
             addShortcut(shortcut: HotKey(keyCombo: kc)) { [weak self] in
                 self?.hotkeyTrigger = true
                 self?.barItem.button?.performClick(nil)
@@ -1420,7 +1430,7 @@ extension MenubarItem {
         if let params = item.representedObject as? MenuLineParameters {
             applyShortcut(for: item, params: params)
 
-            if let kc = params.shortcut {
+            if allowsGlobalHotKeys, let kc = params.shortcut {
                 addShortcut(shortcut: HotKey(keyCombo: kc)) {
                     guard let action = item.action else { return }
                     NSApp.sendAction(action, to: item.target, from: item)
@@ -2127,7 +2137,7 @@ extension MenubarItem {
             out = true
         }
 
-        if let bash = params.bash {
+        if let bash = params.bash, isCommandAllowed(LinkCommand(kind: .bash, command: bash, arguments: params.bashParams)) {
             AppShared.runInTerminal(script: bash, args: params.bashParams, runInBackground: !params.terminal,
                                     env: plugin?.env ?? [:], runInBash: plugin?.metadata?.shouldRunInBash ?? true)
             {
@@ -2138,7 +2148,7 @@ extension MenubarItem {
             out = true
         }
 
-        if let stdinInput = params.stdin {
+        if let stdinInput = params.stdin, isCommandAllowed(LinkCommand(kind: .stdin, command: stdinInput, arguments: [])) {
             guard let plugin else {
                 os_log("No plugin available to handle stdin input", log: Log.plugin, type: .error)
                 return out

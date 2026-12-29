@@ -11,6 +11,8 @@ class EphemeralPlugin: Plugin {
 
     let file: String = "none"
     var refreshEnv: [String: String] = [:]
+    /// The content came through a swiftbar:// link, so its commands need consent.
+    var isFromLink = false
 
     var updateInterval: Double = pluginNeverUpdateInterval {
         didSet {

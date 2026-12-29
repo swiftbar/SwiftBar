@@ -41,6 +41,10 @@ struct NotificationActionTests {
         plugin.refreshEnv = ["TOKEN": "notification-request"]
         app.pluginManager.plugins = [plugin]
         let command = try #require(MenuLineParameters(line: "Run | bash=\(script.path) terminal=false").json)
+        // A command in a notification came from a link and needs the user's approval.
+        let approvedCommand = LinkCommand(kind: .bash, command: script.path, arguments: [])
+        app.prefs.allowedLinkCommands.append(approvedCommand)
+        defer { app.prefs.allowedLinkCommands.removeAll { $0 == approvedCommand } }
         let payload: [AnyHashable: Any] = [SystemNotificationName.pluginID: plugin.id, SystemNotificationName.command: command]
         let completedOnMain = await withCheckedContinuation { continuation in
             DispatchQueue.global().async {

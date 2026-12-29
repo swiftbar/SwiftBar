@@ -20,8 +20,21 @@ enum ShellOptions: String, CaseIterable {
         case .Zsh:
             "/bin/zsh"
         case .Default:
-            "/bin/zsh"
+            ShellOptions.defaultPath(loginShell: sharedEnv.userLoginShell)
         }
+    }
+
+    /// The login shell, or zsh when it is missing or does not understand
+    /// `-c` with the quoting SwiftBar uses for scripts and arguments.
+    static func defaultPath(loginShell: String, fileManager: FileManager = .default) -> String {
+        let supportedShells = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"]
+        guard loginShell.hasPrefix("/"),
+              supportedShells.contains((loginShell as NSString).lastPathComponent),
+              fileManager.isExecutableFile(atPath: loginShell)
+        else {
+            return "/bin/zsh"
+        }
+        return loginShell
     }
 }
 
@@ -47,6 +60,7 @@ class PreferencesStore: ObservableObject {
         case ShortcutPlugins
         case PluginRepositoryURL
         case PluginSourceCodeURL
+        case AllowedLinkCommands
     }
 
     let disabledPluginsPublisher = PassthroughSubject<Any, Never>()
@@ -150,6 +164,18 @@ class PreferencesStore: ObservableObject {
     @Published var stealthMode: Bool {
         didSet {
             PreferencesStore.setValue(value: stealthMode, key: .StealthMode)
+            delegate.pluginManager?.updateDefaultBarItemVisibility()
+        }
+    }
+
+    /// Commands from swiftbar:// links the user chose to always allow.
+    var allowedLinkCommands: [LinkCommand] {
+        get {
+            guard let data = PreferencesStore.getValue(key: .AllowedLinkCommands) as? Data else { return [] }
+            return (try? PropertyListDecoder().decode([LinkCommand].self, from: data)) ?? []
+        }
+        set {
+            PreferencesStore.setValue(value: newValue.isEmpty ? nil : try? PropertyListEncoder().encode(newValue), key: .AllowedLinkCommands)
         }
     }
 
