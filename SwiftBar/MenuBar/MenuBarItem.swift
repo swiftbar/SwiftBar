@@ -2271,7 +2271,7 @@ extension MenubarItem {
             }
         }
 
-        if actions.contains(.href), let url = params.href?.getURL() {
+        if actions.contains(.href), let href = params.href, let url = isPluginFromLink ? linkTargetURL(href) : href.getURL() {
             if params.webView {
                 showWebPopover(
                     url: url,

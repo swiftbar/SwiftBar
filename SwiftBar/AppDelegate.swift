@@ -436,7 +436,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
                 if let plugin = getPluginFromURL(url: url) ?? indexedPlugin {
                     pluginManager.menuBarItems[plugin.id]?.dimOnManualRefresh()
                     if let params = url.queryParameters {
-                        plugin.refreshEnv = RefreshLinkEnvironment.variables(from: params)
+                        plugin.refreshEnv = RefreshLinkEnvironment.variables(from: params, for: plugin)
                     }
                     plugin.refresh(reason: .URLScheme)
                     continue
@@ -503,7 +503,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
                   plugin.enabled else { return }
 
             if let urlString = payload[SystemNotificationName.url] as? String,
-               let url = URL(string: urlString)
+               // Only swiftbar://notify links put URLs into notifications.
+               let url = linkTargetURL(urlString)
             {
                 NSWorkspace.shared.open(url)
             }

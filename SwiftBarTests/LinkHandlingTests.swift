@@ -23,6 +23,12 @@ private final class LinkTestManager: PluginManager {
     }
 }
 
+/// Counts opened menus instead of starting menu tracking.
+private final class MenuRecordingItem: MenubarItem {
+    var shownMenus = 0
+    override func showMenu() { shownMenus += 1 }
+}
+
 /// Serialized: the approval prompt and the allowed commands are shared state.
 @Suite(.serialized)
 @MainActor
@@ -228,6 +234,42 @@ struct LinkHandlingTests {
         }
     }
 
+    // MARK: href
+
+    nonisolated private static let blockedLinks = [
+        "file:///System/Applications/Calculator.app", "FILE:///tmp/a.command", "FiLe://localhost/tmp/a.command", "file:/tmp/a.command", "file:a.command",
+        " file:///tmp/a.command", "\u{1}file:///tmp/a.command", "file:///tmp/a b.command", "file%3A///tmp/a.command", "%66ile:///tmp/a.command", "%46%49%4C%45%3A%2F%2F%2Ftmp/a",
+        "/tmp/a.command", "//localhost/tmp/a.command", "tmp/a.command", "../a.command", "~/a.command", "no-scheme", ".", "",
+    ]
+
+    nonisolated private static let openedLinks = ["http://example.com", "https://example.com/a%20b?u=file:///tmp", "mailto:someone@example.com", "myapp:open", "x-files://1"]
+
+    @Test(arguments: blockedLinks)
+    func linksCannotOpenFiles(href: String) {
+        #expect(linkTargetURL(href) == nil)
+    }
+
+    @Test(arguments: openedLinks)
+    func linksOpenEveryOtherScheme(href: String) {
+        #expect(linkTargetURL(href)?.absoluteString == href)
+    }
+
+    /// An action that opened something reports success, and a title click without a result opens the menu.
+    @Test func linkContentCannotOpenFilesFromRowsTitleOrPopover() {
+        for webView in ["", " webview=true"] {
+            let content = "title | href=file:///nonexistent/a.command\(webView)\n---\nrow | href=FILE:///nonexistent/a.command\(webView)"
+            let plugin = EphemeralPlugin(id: UUID().uuidString, content: content, exitAfter: 0)
+            plugin.isFromLink = true
+            let item = MenuRecordingItem(title: "test", plugin: plugin)
+            defer { item.hide() }
+            item.optionKeyIsPressed = { false }
+            item._updateMenu(content: content)
+            item.handleBarItemClick(eventType: .leftMouseUp, eventFlagsContainOption: false)
+            #expect(item.shownMenus == 1)
+            #expect(!item.performItemAction(params: MenuLineParameters(line: "row | href=FILE:///nonexistent/a.command\(webView)")))
+        }
+    }
+
     // MARK: setephemeralplugin
 
     @Test func ephemeralPluginsRememberWhetherALinkSetTheContent() async throws {
@@ -326,14 +368,95 @@ struct LinkHandlingTests {
                       "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PHPRC", "GIT_SSH_COMMAND", "SSH_AUTH_SOCK", "EDITOR", "VISUAL", "PAGER",
                       "MY_PRELOAD", "bash_env", "DEVELOPER_DIR", "SWIFTBAR_PLUGIN_PATH", "OS_APPEARANCE", "PACKAGE_DIR", "Name", "plugin", "INDEX",
                       "existing_variable", "1ABC", "A-B", "A B", "", "É"])
-    func unsafeRefreshParametersAreDropped(name: String) {
-        #expect(RefreshLinkEnvironment.variables(from: [name: "x"], environment: ["EXISTING_VARIABLE": "1"]).isEmpty)
+    func unsafeRefreshParametersAreDropped(name: String) throws {
+        let (plugin, root) = try makePlugin("# \(name)\n")
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(RefreshLinkEnvironment.variables(from: [name: "x"], for: plugin, environment: ["EXISTING_VARIABLE": "1"]).isEmpty)
     }
 
-    @Test func ordinaryRefreshParametersAreKept() {
+    /// The plugin's file contains `body`.
+    private func makePlugin(_ body: String) throws -> (plugin: TestPlugin, root: URL) {
+        let root = try makeTemporaryDirectory()
+        let script = try makeTestScript("plugin.sh", in: root, body)
+        return (TestPlugin(id: "target", file: script.path), root)
+    }
+
+    @Test func refreshParametersUsedByThePluginAreKept() throws {
+        let (plugin, root) = try makePlugin("echo \"$CITY ${myplugin_unit} $_private1\"\n")
+        defer { try? FileManager.default.removeItem(at: root) }
         let parameters = ["CITY": "Paris", "myplugin_unit": "$(touch /tmp/x)", "_private1": ""]
-        #expect(RefreshLinkEnvironment.variables(from: parameters) == parameters)
-        #expect(RefreshLinkEnvironment.variables(from: ["CITY": "a\0b"]).isEmpty)
+        #expect(RefreshLinkEnvironment.variables(from: parameters, for: plugin) == parameters)
+        #expect(RefreshLinkEnvironment.variables(from: ["CITY": "a\0b"], for: plugin).isEmpty)
+    }
+
+    @Test(arguments: ["OPENSSL_CONF", "http_proxy", "AWS_ENDPOINT_URL", "LESSOPEN", "CIT", "ITY", "city", "CITY_2", "unit"])
+    func refreshParametersThePluginDoesNotMentionAreDropped(name: String) throws {
+        let (plugin, root) = try makePlugin("echo $CITY $CITY_ $MY_CITY_2 $myplugin_unit\ncurl https://example.com\n")
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(RefreshLinkEnvironment.variables(from: [name: "x"], for: plugin).isEmpty)
+    }
+
+    @Test func pluginsWithoutAFileGetNoRefreshParameters() {
+        let plugin = EphemeralPlugin(id: UUID().uuidString, content: "CITY", exitAfter: 0)
+        #expect(RefreshLinkEnvironment.variables(from: ["CITY": "x"], for: plugin).isEmpty)
+    }
+
+    @Test func compiledAndLinkedPluginsAreSearched() throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let binary = root.appendingPathComponent("binary")
+        try (Data([0xCF, 0xFA, 0xED, 0xFE, 0, 0xFF]) + Data("CITY".utf8) + Data([0, 0x80]) + Data("UNIT".utf8)).write(to: binary)
+        let link = root.appendingPathComponent("plugin.link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: binary)
+        let plugin = TestPlugin(id: "target", file: link.path)
+        #expect(RefreshLinkEnvironment.names(["CITY", "UNIT", "OTHER"], usedBy: plugin) == ["CITY", "UNIT"])
+        // The second name lies beyond the limit.
+        #expect(RefreshLinkEnvironment.names(["CITY", "UNIT"], usedBy: plugin, byteLimit: 11) == ["CITY"])
+    }
+
+    @Test func packagesAreSearchedWithoutFollowingLinks() throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let package = root.appendingPathComponent("test.swiftbar")
+        let outside = root.appendingPathComponent("outside")
+        for directory in [package.appendingPathComponent("lib"), outside] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        _ = try makeTestScript("plugin.sh", in: package, "echo $IN_MAIN\n")
+        try Data("IN_LIBRARY".utf8).write(to: package.appendingPathComponent("lib/helper.py"))
+        try Data("OUTSIDE_FILE".utf8).write(to: outside.appendingPathComponent("file"))
+        try FileManager.default.createSymbolicLink(at: package.appendingPathComponent("linked-file"), withDestinationURL: outside.appendingPathComponent("file"))
+        try FileManager.default.createSymbolicLink(at: package.appendingPathComponent("linked-folder"), withDestinationURL: outside)
+        let plugin = try #require(PackagedPlugin(packageDirectory: package, createSupportDirectories: false))
+        defer { plugin.terminate() }
+
+        let parameters = ["IN_MAIN": "1", "IN_LIBRARY": "2", "OUTSIDE_FILE": "3"]
+        #expect(RefreshLinkEnvironment.variables(from: parameters, for: plugin) == ["IN_MAIN": "1", "IN_LIBRARY": "2"])
+        #expect(RefreshLinkEnvironment.names(["IN_MAIN", "IN_LIBRARY"], usedBy: plugin, fileLimit: 1).count == 1)
+    }
+
+    @Test func declaredVariablesKeepTheirValues() async throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = try makeTestScript("declared.sh", in: root, """
+        # <swiftbar.environment>[SERVER=safe.example.com]</swiftbar.environment>
+        # <xbar.var>string(TOKEN="default"): Token</xbar.var>
+        echo "$SERVER|$TOKEN|$CITY"
+
+        """)
+        let (app, manager) = makeApp()
+        let plugin = ExecutablePlugin(fileURL: script, createSupportDirectories: false)
+        defer { plugin.terminate() }
+        manager.plugins = [plugin]
+        try await waitForPluginOperation(plugin.operation)
+
+        try open("swiftbar://refreshplugin?name=declared.sh&SERVER=evil&TOKEN=evil&server=evil&CITY=Paris", in: app)
+        try await waitForPluginOperation(plugin.operation)
+        #expect(plugin.content == "safe.example.com|default|Paris\n")
+
+        // Edited metadata replaces what the script declares, and both stay reserved.
+        plugin.metadata = PluginMetadata(environment: ["CITY": "Rome"])
+        #expect(RefreshLinkEnvironment.variables(from: ["SERVER": "evil", "TOKEN": "evil", "CITY": "evil"], for: plugin).isEmpty)
     }
 
     @Test func refreshLinkReachesTheScriptWithoutUnsafeParameters() async throws {
@@ -358,7 +481,9 @@ struct LinkHandlingTests {
         let app = AppDelegate()
         app.pluginManager = manager
         app.finishLaunchingOpenEvents()
-        let plugins = ["c", "a", "b"].map { TestPlugin(id: "\($0)-index", file: "/tmp/\($0)") }
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let plugins = try ["c", "a", "b"].map { TestPlugin(id: "\($0)-index", file: try makeTestScript($0, in: root, "echo $CITY\n").path) }
         manager.plugins = plugins
         manager.menuBarItems["a-index"]?.hide()
         let first = try #require(manager.getPlugin(atMenuBarIndex: 0) as? TestPlugin)

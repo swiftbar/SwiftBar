@@ -339,8 +339,8 @@ Some notes:
 | disableplugin | `name` or `plugin` plugin [name](#plugin-naming) | Disable plugin by name | `swiftbar://disableplugin?name=myplugin` |
 | toggleplugin | `name` or `plugin` plugin [name](#plugin-naming) | Toggle(enable\disable) plugin by name | `swiftbar://toggleplugin?name=myplugin` |
 | addplugin | `src` source URL to plugin file, `https` only | Add plugin to Swiftbar from URL. SwiftBar shows the URL and asks for confirmation first | `swiftbar://addplugin?src=https://example.com/coolplugin.5m.sh` |
-| notify | `name` or `plugin` plugin [name](#plugin-naming). Notification fields: `title`, `subtitle`, `body`. `href` to open an URL on click (including custom URL schemes). `silent=true` to disable sound. `bash`, `param1`…, `terminal` and `refresh` to run a command on click, after your consent. In `title`, `subtitle` and `body` a `+` is a space, use `%2B` for a plus sign | Show notification | `swiftbar://notify?plugin=MyPlugin&title=title&subtitle=subtitle&body=body&silent=true` |
-| setephemeralplugin | `name` plugin name, should be unique. `content` - plugin content, `exitafter` - optionally set the lifetime of the menubar in seconds | Creates an Ephemeral Plugin. To remove existing Ephemeral Plugin set it's content to an empty string `""` | `swiftbar://setephemeralplugin?name=ephemeral&content=hi` |
+| notify | `name` or `plugin` plugin [name](#plugin-naming). Notification fields: `title`, `subtitle`, `body`. `href` to open an URL on click (including custom URL schemes, but not `file`). `silent=true` to disable sound. `bash`, `param1`…, `terminal` and `refresh` to run a command on click, after your consent. In `title`, `subtitle` and `body` a `+` is a space, use `%2B` for a plus sign | Show notification | `swiftbar://notify?plugin=MyPlugin&title=title&subtitle=subtitle&body=body&silent=true` |
+| setephemeralplugin | `name` plugin name, should be unique. `content` - plugin content, where `href` can't open `file` URLs and commands need your consent, `exitafter` - optionally set the lifetime of the menubar in seconds | Creates an Ephemeral Plugin. To remove existing Ephemeral Plugin set it's content to an empty string `""` | `swiftbar://setephemeralplugin?name=ephemeral&content=hi` |
 
 ### Parameters of refreshplugin
 
@@ -350,8 +350,10 @@ SwiftBar passes additional parameters of `refreshplugin` to that one run of the 
 * is `name`, `plugin` or `index`
 * already exists in the environment of SwiftBar, or is one of SwiftBar's own variables
 * controls a shell, an interpreter or a common tool, for example `PATH`, `BASH_ENV`, `IFS`, `DYLD_*`, `PYTHON*`, `NODE_*`, `RUBY*`, `PERL*`, `GIT_*`, `SSH_*`, `EDITOR` or `*_OPTIONS`
+* is declared by the plugin through `swiftbar.environment` or `xbar.var`. A URL can add variables, but not replace them
+* does not appear in the plugin. The exact name, in the same case, has to be a whole word in the plugin file or, for a packaged plugin, in one of the files of the package. SwiftBar searches up to 32 MB and 2000 files, and does not follow symlinks inside a package
 
-Upper and lower case make no difference. A prefix of your own, as in `MYPLUGIN_CITY`, avoids collisions.
+Upper and lower case make no difference for reserved names. A prefix of your own, as in `MYPLUGIN_CITY`, avoids collisions.
 
 ### Commands from URLs
 

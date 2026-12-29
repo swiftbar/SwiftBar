@@ -41,10 +41,24 @@ func notificationCommandParameters(from queryParameters: [String: String]) -> Me
     return commandParameters
 }
 
+/// URL of an `href` that came through a link, or nil if it must not be opened.
+/// Opening a local file could launch a program, so the URL needs a scheme other
+/// than `file`. Without a scheme it is relative and could resolve to a file.
+func linkTargetURL(_ href: String) -> URL? {
+    guard let url = href.trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters)).getURL(),
+          let scheme = url.scheme?.lowercased(), !scheme.isEmpty, scheme != "file", !url.isFileURL
+    else {
+        os_log("Ignoring href from a link, it is a file or has no scheme: %{public}@", log: Log.plugin, type: .error, href)
+        return nil
+    }
+    return url
+}
+
 /// Decides which parameters of a `swiftbar://refreshplugin` link become
 /// environment variables. Any web page can open such a link, so a parameter
 /// must not replace a variable or change how a shell, interpreter or common
-/// tool runs. Names are compared without case.
+/// tool runs. Names are compared without case. No list of such names can be
+/// complete, so the plugin also has to mention the exact name itself.
 enum RefreshLinkEnvironment {
     private static let routingKeys: Set<String> = ["NAME", "PLUGIN", "INDEX"]
 
@@ -85,15 +99,99 @@ enum RefreshLinkEnvironment {
             !reservedSuffixes.contains(where: name.hasSuffix)
     }
 
+    /// Names the plugin sets through `swiftbar.environment` or `xbar.var`.
+    private static func declaredNames(of plugin: Plugin) -> Set<String> {
+        var names = Set<String>()
+        if let metadata = plugin.metadata {
+            names.formUnion(metadata.environment.keys)
+            names.formUnion(metadata.variables.map(\.name))
+        }
+        // Metadata edited in Preferences hides what the script declares.
+        if plugin.file.hasPrefix("/"), let script = try? String(contentsOf: URL(fileURLWithPath: plugin.file)) {
+            names.formUnion(PluginMetadata.parser(script: script).environment.keys)
+        }
+        return names
+    }
+
+    /// Returns the names that appear as whole words in the plugin's own file or,
+    /// for a packaged plugin, in the regular files of the package. Bytes are
+    /// compared, so compiled plugins work. Symlinks inside a package are skipped.
+    static func names(_ names: Set<String>, usedBy plugin: Plugin, byteLimit: Int = 32 * 1024 * 1024, fileLimit: Int = 2000) -> Set<String> {
+        guard !names.isEmpty, plugin.file.hasPrefix("/") else { return [] }
+        let keys: Set<URLResourceKey> = [.isRegularFileKey]
+        func isRegularFile(_ url: URL) -> Bool {
+            (try? url.resourceValues(forKeys: keys))?.isRegularFile == true
+        }
+
+        let files: AnySequence<URL>
+        if let package = plugin as? PackagedPlugin {
+            let enumerator = FileManager.default.enumerator(at: package.packageDirectory.resolvingSymlinksInPath(), includingPropertiesForKeys: Array(keys))
+            files = AnySequence(AnyIterator { enumerator?.nextObject() as? URL })
+        } else {
+            files = AnySequence([URL(fileURLWithPath: plugin.file).resolvingSymlinksInPath()])
+        }
+
+        var missing = names
+        var remainingBytes = byteLimit
+        var remainingFiles = fileLimit
+        for file in files where isRegularFile(file) {
+            guard remainingBytes > 0, remainingFiles > 0 else {
+                os_log("Stopped looking for refresh link parameters, the package is too large: %{public}@", log: Log.plugin, type: .error, plugin.file)
+                break
+            }
+            remainingFiles -= 1
+            guard let handle = try? FileHandle(forReadingFrom: file) else { continue }
+            defer { try? handle.close() }
+            guard let data = try? handle.read(upToCount: remainingBytes) else { continue }
+            remainingBytes -= data.count
+            missing.subtract(words(missing, in: data))
+            if missing.isEmpty { break }
+        }
+        return names.subtracting(missing)
+    }
+
+    private static func words(_ words: Set<String>, in data: Data) -> Set<String> {
+        let candidates = Set(words.map { Data($0.utf8) })
+        let lengths = Set(candidates.map(\.count))
+        var found = Set<String>()
+        data.withUnsafeBytes { bytes in
+            var start = 0
+            for index in 0 ... bytes.count {
+                if index < bytes.count, isIdentifierByte(bytes[index]) { continue }
+                if index > start, lengths.contains(index - start) {
+                    let word = Data(bytes[start ..< index])
+                    if candidates.contains(word) { found.insert(String(decoding: word, as: UTF8.self)) }
+                }
+                start = index + 1
+            }
+        }
+        return found
+    }
+
+    private static func isIdentifierByte(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "A") ... UInt8(ascii: "Z"), UInt8(ascii: "0") ... UInt8(ascii: "9"), UInt8(ascii: "_"):
+            return true
+        default:
+            return false
+        }
+    }
+
     /// Logs every parameter that is dropped, except the ones that select the plugin.
-    static func variables(from queryParameters: [String: String],
+    static func variables(from queryParameters: [String: String], for plugin: Plugin,
                           environment: [String: String] = ProcessInfo.processInfo.environment.merging(sharedEnv.systemEnvStr) { current, _ in current }) -> [String: String]
     {
-        let environmentNames = Set(environment.keys.map { $0.uppercased() })
-        return queryParameters.filter { name, value in
-            if isAllowed(name: name, environmentNames: environmentNames), !value.unicodeScalars.contains("\0") { return true }
+        guard queryParameters.keys.contains(where: { !routingKeys.contains($0.uppercased()) }) else { return [:] }
+        let existingNames = Set(environment.keys).union(declaredNames(of: plugin)).map { $0.uppercased() }
+        let environmentNames = Set(existingNames)
+        let allowed = queryParameters.filter { name, value in
+            isAllowed(name: name, environmentNames: environmentNames) && !value.unicodeScalars.contains("\0")
+        }
+        let usedNames = names(Set(allowed.keys), usedBy: plugin)
+        return queryParameters.filter { name, _ in
+            if usedNames.contains(name) { return true }
             if !routingKeys.contains(name.uppercased()) {
-                os_log("Ignoring refresh link parameter %{public}@: it is not allowed as an environment variable", log: Log.plugin, type: .error, name)
+                os_log("Ignoring refresh link parameter %{public}@: it is reserved or the plugin does not use it", log: Log.plugin, type: .error, name)
             }
             return false
         }

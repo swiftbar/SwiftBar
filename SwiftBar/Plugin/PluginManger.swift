@@ -1480,12 +1480,8 @@ extension PluginManager {
 
         content.userInfo[SystemNotificationName.pluginID] = plugin.id
 
-        // Includes URLs without a host such as mailto:. Opening a local file
-        // could launch a program, so file URLs are left out.
-        if let urlString = href,
-           let url = URL(string: urlString), let scheme = url.scheme, !scheme.isEmpty, !url.isFileURL
-        {
-            content.userInfo[SystemNotificationName.url] = urlString
+        if let href, let url = linkTargetURL(href) {
+            content.userInfo[SystemNotificationName.url] = url.absoluteString
         }
 
         if let commandParams {
