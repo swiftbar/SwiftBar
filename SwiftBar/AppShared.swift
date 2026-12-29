@@ -405,12 +405,13 @@ class AppShared: NSObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    public static func runInTerminal(script: String, args: [String] = [], runInBackground: Bool = false, env: [String: String] = [:], runInBash: Bool, completionHandler: (() -> Void)? = nil) {
+    /// - Parameter literalArguments: See `buildTerminalCommand`.
+    public static func runInTerminal(script: String, args: [String] = [], runInBackground: Bool = false, env: [String: String] = [:], runInBash: Bool, literalArguments: Bool = false, completionHandler: (() -> Void)? = nil) {
         if runInBackground {
             DispatchQueue.global(qos: .userInitiated).async {
                 os_log("Executing script in background... \n%{public}@", log: Log.plugin, script)
                 do {
-                    try runScript(to: script, args: args, env: env, runInBash: runInBash)
+                    try runScript(to: script, args: args, env: env, runInBash: runInBash, literalArguments: literalArguments)
                 } catch {
                     os_log("Failed to execute script in background\n%{public}@", log: Log.plugin, type: .error, (error as? ShellOutError)?.message ?? error.localizedDescription)
                 }
@@ -420,7 +421,7 @@ class AppShared: NSObject {
             return
         }
 
-        let runInTerminalScript = buildTerminalCommand(script: script, args: args, env: env)
+        let runInTerminalScript = buildTerminalCommand(script: script, args: args, env: env, literalArguments: literalArguments)
         if PreferencesStore.shared.terminal == .Kitty {
             runInKitty(command: runInTerminalScript, completionHandler: completionHandler)
             return

@@ -515,7 +515,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
                LinkCommandApproval.shared.isAllowed(LinkCommand(kind: .bash, command: bash, arguments: params.bashParams))
             {
                 AppShared.runInTerminal(script: bash, args: params.bashParams, runInBackground: !params.terminal,
-                                        env: plugin.env, runInBash: plugin.metadata?.shouldRunInBash ?? true)
+                                        env: plugin.env, runInBash: plugin.metadata?.shouldRunInBash ?? true,
+                                        literalArguments: true)
                 {
                     if params.refresh {
                         // The runInTerminal completion arrives on a background

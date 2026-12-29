@@ -167,6 +167,67 @@ struct LinkHandlingTests {
         }
     }
 
+    @Test func hotkeysFollowTheSourceOfUnchangedContent() async throws {
+        let content = "title | shortcut=cmd+ctrl+opt+shift+f18\n---\nrow | shortcut=cmd+ctrl+opt+shift+f19 href=https://example.com"
+        let plugin = EphemeralPlugin(id: UUID().uuidString, content: content, exitAfter: 0)
+        let item = MenubarItem(title: "test", plugin: plugin)
+        defer { item.hide() }
+        try await waitForPluginCondition { item.hotKeys.count == 2 }
+        plugin.isFromLink = true
+        try await waitForPluginCondition { item.hotKeys.isEmpty }
+        plugin.isFromLink = false
+        try await waitForPluginCondition { item.hotKeys.count == 2 }
+        item._updateMenu(content: "title")
+    }
+
+    /// A script that writes its arguments, one per line, next to itself.
+    private func makeArgumentRecorder() throws -> (directory: URL, script: String, recorded: () -> [String]?) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let script = directory.appendingPathComponent("record.sh")
+        let output = directory.appendingPathComponent("arguments")
+        try "#!/bin/sh\nprintf '%s\\n' \"$@\" > '\(output.path).part'\nmv '\(output.path).part' '\(output.path)'\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        return (directory, script.path, {
+            (try? String(contentsOf: output, encoding: .utf8))?.split(separator: "\n").map(String.init)
+        })
+    }
+
+    @Test func titleClickOfLinkContentAsksAndKeepsArgumentsLiteral() async throws {
+        let recorder = try makeArgumentRecorder()
+        defer { try? FileManager.default.removeItem(at: recorder.directory) }
+        let content = "title | bash=\(recorder.script) param1=a param2=; param3=&& param4=$HOME terminal=false"
+        let command = LinkCommand(kind: .bash, command: recorder.script, arguments: ["a", ";", "&&", "$HOME"])
+        var prompted: [LinkCommand] = []
+        try await withPrompt({ prompted.append($0); return .runOnce }) {
+            let plugin = EphemeralPlugin(id: UUID().uuidString, content: content, exitAfter: 0)
+            plugin.isFromLink = true
+            let item = MenubarItem(title: "test", plugin: plugin)
+            defer { item.hide() }
+            item.optionKeyIsPressed = { false }
+            item._updateMenu(content: content)
+            item.handleBarItemClick(eventType: .leftMouseUp, eventFlagsContainOption: false)
+            #expect(prompted == [command])
+            try await waitForPluginCondition { recorder.recorded() != nil }
+            #expect(recorder.recorded() == command.arguments)
+        }
+    }
+
+    @Test func notificationCommandKeepsArgumentsLiteral() async throws {
+        let recorder = try makeArgumentRecorder()
+        defer { try? FileManager.default.removeItem(at: recorder.directory) }
+        let (app, manager) = makeApp()
+        let plugin = TestPlugin(id: "target", file: "/tmp/target.sh")
+        manager.plugins = [plugin]
+        let params = try #require(notificationCommandParameters(from: ["bash": recorder.script, "param1": "a", "param2": "&&", "param3": ";", "terminal": "false"]))
+        let payload: [AnyHashable: Any] = [SystemNotificationName.pluginID: plugin.id, SystemNotificationName.command: try #require(params.json)]
+        try await withPrompt({ _ in .runOnce }) {
+            await withCheckedContinuation { continuation in app.handleNotificationResponse(userInfo: payload) { continuation.resume() } }
+            try await waitForPluginCondition { recorder.recorded() != nil }
+            #expect(recorder.recorded() == ["a", "&&", ";"])
+        }
+    }
+
     // MARK: setephemeralplugin
 
     @Test func ephemeralPluginsRememberWhetherALinkSetTheContent() async throws {

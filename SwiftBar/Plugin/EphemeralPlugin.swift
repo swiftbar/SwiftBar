@@ -12,7 +12,12 @@ class EphemeralPlugin: Plugin {
     let file: String = "none"
     var refreshEnv: [String: String] = [:]
     /// The content came through a swiftbar:// link, so its commands need consent.
-    var isFromLink = false
+    var isFromLink = false {
+        didSet {
+            // Global hotkeys depend on the source, even when the content stays the same.
+            if isFromLink != oldValue { contentUpdatePublisher.send(content) }
+        }
+    }
 
     var updateInterval: Double = pluginNeverUpdateInterval {
         didSet { scheduleExit() }

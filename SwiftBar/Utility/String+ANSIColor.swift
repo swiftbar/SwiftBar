@@ -46,25 +46,25 @@ extension String {
     func colorizedWithANSIColor() -> NSMutableAttributedString {
         let out = NSMutableAttributedString()
         var attributes: [NSAttributedString.Key: Any] = [:]
-        let parts = replacingOccurrences(of: "\\e", with: "\u{1B}")
+        let parts = replacingOccurrences(of: "\\e[", with: "\u{1B}[")
             .components(separatedBy: "\u{1B}[")
         out.append(NSAttributedString(string: parts.first ?? ""))
 
         for part in parts[1...] {
-            guard part.count > 0 else { continue }
-
-            let sequence = part.components(separatedBy: "m")
-            var text = sequence.last ?? ""
-
-            guard sequence.count >= 2 else {
-                out.append(NSAttributedString(string: text, attributes: attributes))
-                continue
+            // A control sequence is parameter bytes, then intermediate bytes,
+            // then one final byte. Only a final `m` sets text attributes.
+            let scalars = part.unicodeScalars
+            let parametersEnd = scalars.firstIndex { !("0" ... "?").contains($0) } ?? scalars.endIndex
+            let finalIndex = scalars[parametersEnd...].firstIndex { !(" " ... "/").contains($0) } ?? scalars.endIndex
+            var text = scalars[finalIndex...]
+            if let final = text.first, ("@" ... "~").contains(final) {
+                if final == "m", finalIndex == parametersEnd {
+                    attributes.attributesForANSICodes(codes: String(scalars[..<parametersEnd]))
+                }
+                text = text.dropFirst()
             }
 
-            text = sequence[1...].joined(separator: "m")
-            attributes.attributesForANSICodes(codes: sequence[0])
-
-            out.append(NSAttributedString(string: text, attributes: attributes))
+            out.append(NSAttributedString(string: String(text), attributes: attributes))
         }
 
         return out
@@ -78,10 +78,13 @@ extension [NSAttributedString.Key: Any] {
         // After 38 or 48 the next code selects the color format; 2 starts an `r;g;b` triplet.
         var expectsColorFormat = false
         var rgb: [Int]?
-        let font = self[.font]
+
+        // `<`, `=`, `>` and `?` mark private sequences, which are not colors.
+        guard !codes.contains(where: { "<=>?".contains($0) }) else { return }
 
         for codeString in codes.components(separatedBy: ";") {
-            guard var code = Int(codeString) else { continue }
+            // An omitted code stands for 0
+            guard var code = codeString.isEmpty ? 0 : Int(codeString) else { continue }
             if var components = rgb {
                 components.append(code)
                 if components.count < 3 {
@@ -101,6 +104,10 @@ extension [NSAttributedString.Key: Any] {
                     rgb = []
                     continue
                 }
+                if code == 5 {
+                    color256 = true
+                    continue
+                }
             }
             if color256 {
                 color256 = false
@@ -114,19 +121,20 @@ extension [NSAttributedString.Key: Any] {
                     code -= 8
                 }
                 code += foreground ? 30 : 40
-            } else if code == 5 {
-                color256 = true
-                continue
             }
 
             if code == 0 {
                 removeAll()
-                self[.font] = font
                 continue
             }
 
             if code == 1 {
                 self[.font] = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+                continue
+            }
+
+            if code == 22 {
+                removeValue(forKey: .font)
                 continue
             }
 

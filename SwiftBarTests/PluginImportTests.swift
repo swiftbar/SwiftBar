@@ -4,12 +4,6 @@ import Testing
 
 @testable import SwiftBar
 
-private func makeTemporaryDirectory() throws -> URL {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    return directory
-}
-
 private let script = Data("#!/bin/sh\necho imported\n".utf8)
 
 @MainActor
