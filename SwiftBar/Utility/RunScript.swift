@@ -133,7 +133,7 @@ final class ScriptRun {
     private let lock = NSLock()
     private let timeout: TimeInterval?
     private let registry: RunningScriptRegistry
-    private var process: Process?
+    private var script: RunningScript?
     private var isStopped = false
     private var timedOut = false
 
@@ -155,8 +155,7 @@ final class ScriptRun {
         lock.lock()
         defer { lock.unlock() }
         guard !isStopped else { throw CocoaError(.userCancelled) }
-        try registry.launch(process)
-        self.process = process
+        script = try registry.launch(process)
         if let timeout {
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) { [weak self] in
                 self?.stop(becauseOfTimeout: true)
@@ -164,7 +163,16 @@ final class ScriptRun {
         }
     }
 
-    /// Asks the process to exit, then kills it if it is still running a second later.
+    /// Lets go of a process that has exited, along with its pipes. Whatever it left
+    /// running in the background is none of our business from here on.
+    func finish() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let script { registry.remove(script) }
+        script = nil
+    }
+
+    /// Asks the script to exit, then kills what is left of it a second later.
     func stop() {
         stop(becauseOfTimeout: false)
     }
@@ -174,15 +182,29 @@ final class ScriptRun {
         defer { lock.unlock() }
         guard !isStopped else { return }
         isStopped = true
-        guard let process, process.isRunning else { return }
+        guard let script, script.process.isRunning else { return }
         timedOut = becauseOfTimeout
-        process.signalScript(SIGTERM)
-        // Give cooperative scripts time to clean up, but do not let a script
-        // that ignores SIGTERM occupy an invocation slot indefinitely.
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + scriptTerminationGracePeriod) {
-            process.signalScript(SIGKILL)
-        }
+        registry.terminate(script)
     }
+}
+
+/// A launched process and the process group it leads.
+private final class RunningScript {
+    let process: Process
+    /// What to pass to kill(): the negated group, so that the commands started by the script are
+    /// reached as well, even after the script itself has exited.
+    let target: pid_t
+
+    init(_ process: Process) {
+        self.process = process
+        let pid = process.processIdentifier
+        // Process starts every child as the leader of its own process group.
+        target = getpgid(pid) == pid ? -pid : pid
+    }
+}
+
+private func processExists(_ target: pid_t) -> Bool {
+    kill(target, 0) == 0 || errno == EPERM
 }
 
 /// Knows every running plugin process, so that none of them outlives the app.
@@ -190,7 +212,10 @@ final class RunningScriptRegistry {
     static let shared = RunningScriptRegistry()
 
     private let lock = NSLock()
-    private let processes = NSHashTable<Process>.weakObjects()
+    private let queue = DispatchQueue(label: "com.ameba.SwiftBar.RunningScriptRegistry", qos: .userInitiated)
+    private var running: [ObjectIdentifier: RunningScript] = [:]
+    /// Targets that were sent SIGTERM and may still exist.
+    private var terminating: Set<pid_t> = []
     private var isClosed = false
     private var observer: NSObjectProtocol?
 
@@ -200,34 +225,72 @@ final class RunningScriptRegistry {
         }
     }
 
-    fileprivate func launch(_ process: Process) throws {
+    fileprivate func launch(_ process: Process) throws -> RunningScript {
         lock.lock()
         let mayLaunch = !isClosed
         lock.unlock()
         guard mayLaunch else { throw CocoaError(.userCancelled) }
 
         try process.run()
+        let script = RunningScript(process)
 
         lock.lock()
-        processes.add(process)
+        running[ObjectIdentifier(script)] = script
         let closedDuringLaunch = isClosed
         lock.unlock()
-        if closedDuringLaunch { process.signalScript(SIGKILL) }
+        if closedDuringLaunch, process.isRunning { kill(script.target, SIGKILL) }
+        return script
+    }
+
+    fileprivate func remove(_ script: RunningScript) {
+        lock.lock()
+        defer { lock.unlock() }
+        running[ObjectIdentifier(script)] = nil
+    }
+
+    /// Gives a cooperative script time to clean up, but does not let one that ignores
+    /// SIGTERM, or a command it started, keep running indefinitely.
+    fileprivate func terminate(_ script: RunningScript) {
+        lock.lock()
+        defer { lock.unlock() }
+        kill(script.target, SIGTERM)
+        terminating.insert(script.target)
+        killAfterGracePeriod(script.target, deadline: .now() + scriptTerminationGracePeriod)
+    }
+
+    /// Keeps checking, because the ID of a group that is gone can be given to a new process.
+    private func killAfterGracePeriod(_ target: pid_t, deadline: DispatchTime) {
+        queue.asyncAfter(deadline: .now() + .milliseconds(50)) { [self] in
+            lock.lock()
+            defer { lock.unlock() }
+            if processExists(target), DispatchTime.now() < deadline {
+                killAfterGracePeriod(target, deadline: deadline)
+                return
+            }
+            if processExists(target) { kill(target, SIGKILL) }
+            terminating.remove(target)
+        }
     }
 
     /// Stops every script and waits until they are gone. Delayed work would never run once the app has quit.
     func terminateAll() {
         lock.lock()
         isClosed = true
-        let running = processes.allObjects.filter(\.isRunning)
+        let processes = running.values.map(\.process).filter(\.isRunning)
+        for script in running.values where script.process.isRunning && !terminating.contains(script.target) {
+            kill(script.target, SIGTERM)
+            terminating.insert(script.target)
+        }
+        var targets = terminating
         lock.unlock()
 
-        running.forEach { $0.signalScript(SIGTERM) }
         let deadline = Date().addingTimeInterval(scriptTerminationGracePeriod)
-        while running.contains(where: \.isRunning), Date() < deadline {
+        repeat {
+            targets = targets.filter(processExists)
+            if targets.isEmpty, !processes.contains(where: \.isRunning) { return }
             usleep(10000)
-        }
-        running.forEach { $0.signalScript(SIGKILL) }
+        } while Date() < deadline
+        for target in targets where processExists(target) { kill(target, SIGKILL) }
     }
 }
 
@@ -262,14 +325,6 @@ public struct ShellOutError: Swift.Error {
 // MARK: - Private
 
 private extension Process {
-    /// Signals the script together with the commands it is waiting for.
-    func signalScript(_ signal: Int32) {
-        guard isRunning else { return }
-        // Process starts every child as the leader of its own process group.
-        let ownsGroup = getpgid(processIdentifier) == processIdentifier
-        kill(ownsGroup ? -processIdentifier : processIdentifier, signal)
-    }
-
     @discardableResult func launchScript(with script: String, args: [String], runInBash: Bool = true, literalArguments: Bool, streamOutput: Bool, stdinPipe: Pipe? = nil, launchProcess: ((Process) throws -> Void)?, onOutputUpdate: @escaping (String?) -> Void) throws -> (out: String, err: String?) {
         let launch = {
             if let launchProcess {
@@ -311,9 +366,13 @@ private extension Process {
         }
 
         guard streamOutput else { // horrible hack, code below this guard doesn't work reliably and I can't fugire out why.
-            // Closing this pipe wakes the reader below when the process exits.
+            // Writing to this pipe wakes the reader below when the process exits.
             let exitPipe = Pipe()
-            terminationHandler = { _ in try? exitPipe.fileHandleForWriting.close() }
+            let exited = DispatchSemaphore(value: 0)
+            terminationHandler = { _ in
+                exited.signal()
+                try? exitPipe.fileHandleForWriting.write(contentsOf: Data([0]))
+            }
 
             do {
                 try launch()
@@ -324,7 +383,7 @@ private extension Process {
                 throw ShellOutError(terminationStatus: -1, errorData: Data(error.localizedDescription.utf8), outputData: Data())
             }
 
-            (outputData, errorData) = readScriptOutput(output: outputPipe, error: errorPipe, exit: exitPipe)
+            (outputData, errorData) = readScriptOutput(output: outputPipe, error: errorPipe, exit: exitPipe, exited: exited)
 
             if terminationStatus != 0 {
                 throw ShellOutError(
@@ -341,14 +400,18 @@ private extension Process {
         let outputQueue = DispatchQueue(label: "bash-output-queue")
         let pipeClosed = DispatchSemaphore(value: 0)
         var outputDecoder = UTF8ChunkDecoder()
+        var isCollecting = true
 
         // A streamable plugin runs for days: keep only the tail of what it printed, for the error view.
         // Every chunk already went to onOutputUpdate; keeping all of it grows without bound.
         // At end of file the handler fires continuously, so it is removed on the first empty read.
+        // Until then it keeps its pipe open: a child left in the background may go on printing
+        // after the script has exited, and would be killed by SIGPIPE if nobody read that.
         outputPipe.fileHandleForReading.readabilityHandler = { handler in
             let data = handler.availableData
-            if data.isEmpty { handler.readabilityHandler = nil }
+            if data.isEmpty { outputPipe.fileHandleForReading.readabilityHandler = nil }
             outputQueue.async {
+                guard isCollecting else { return }
                 outputData.appendKeepingTail(data, limit: streamedOutputTailLimit)
                 let decoded = data.isEmpty ? outputDecoder.finish() : outputDecoder.decode(data)
                 if !decoded.isEmpty {
@@ -360,8 +423,9 @@ private extension Process {
 
         errorPipe.fileHandleForReading.readabilityHandler = { handler in
             let data = handler.availableData
-            if data.isEmpty { handler.readabilityHandler = nil }
+            if data.isEmpty { errorPipe.fileHandleForReading.readabilityHandler = nil }
             outputQueue.async {
+                guard isCollecting else { return }
                 errorData.appendKeepingTail(data, limit: streamedOutputTailLimit)
                 if data.isEmpty { pipeClosed.signal() }
             }
@@ -381,10 +445,8 @@ private extension Process {
         let outputDeadline = DispatchTime.now() + scriptOutputGracePeriod
         for _ in 0 ..< 2 where pipeClosed.wait(timeout: outputDeadline) == .timedOut { break }
 
-        outputPipe.fileHandleForReading.readabilityHandler = nil
-        errorPipe.fileHandleForReading.readabilityHandler = nil
-
         return try outputQueue.sync {
+            isCollecting = false
             if terminationStatus != 0 {
                 throw ShellOutError(
                     terminationStatus: terminationStatus,
@@ -401,11 +463,15 @@ private extension Process {
 }
 
 /// How long to wait for the end of the output after a script has exited.
-private let scriptOutputGracePeriod: TimeInterval = 0.5
+let scriptOutputGracePeriod: TimeInterval = 0.5
 
 /// Reads both output pipes side by side, so that a script filling one of them never
 /// blocks, until they close or the script has exited and left them open in a child.
-private func readScriptOutput(output: Pipe, error: Pipe, exit: Pipe) -> (output: Data, error: Data) {
+/// Always waits for the exit, which has to signal `exited` and write to `exit`.
+func readScriptOutput(output: Pipe, error: Pipe, exit: Pipe, exited: DispatchSemaphore,
+                      gracePeriod: TimeInterval = scriptOutputGracePeriod,
+                      poll: (UnsafeMutablePointer<pollfd>?, nfds_t, Int32) -> Int32 = Darwin.poll) -> (output: Data, error: Data)
+{
     let descriptors = [output, error, exit].map(\.fileHandleForReading.fileDescriptor)
     let exitIndex = 2
     // More than a pipe can hold, so everything written before the exit is read.
@@ -423,20 +489,36 @@ private func readScriptOutput(output: Pipe, error: Pipe, exit: Pipe) -> (output:
         guard ready > 0 else { break }
 
         for index in polled.indices where polled[index].fd >= 0 && polled[index].revents != 0 {
+            if index == exitIndex {
+                polled[index].fd = -1
+                deadline = ProcessInfo.processInfo.systemUptime + gracePeriod
+                continue
+            }
             let count = read(polled[index].fd, &buffer, buffer.count)
             if count > 0 {
                 collected[index].append(contentsOf: buffer[..<count])
                 if remaining == 0 { lateBytesAllowed -= count }
             } else if count == 0 || errno != EINTR {
                 polled[index].fd = -1
-                if index == exitIndex {
-                    deadline = ProcessInfo.processInfo.systemUptime + scriptOutputGracePeriod
-                }
             }
         }
         if lateBytesAllowed <= 0 { break }
     }
+    for (index, pipe) in [output, error].enumerated() where polled[index].fd >= 0 {
+        discardOutput(of: pipe)
+    }
+    // The exit status must not be read earlier, even if polling failed.
+    exited.wait()
     return withExtendedLifetime((output, error, exit)) { (collected[0], collected[1]) }
+}
+
+/// Reads and drops whatever still arrives, without occupying a thread, until the other end closes.
+/// A child left in the background would be killed by SIGPIPE if the pipe were closed before that.
+private func discardOutput(of pipe: Pipe) {
+    pipe.fileHandleForReading.readabilityHandler = { handler in
+        // Referring to the pipe keeps it open until the handler is removed.
+        if handler.availableData.isEmpty { pipe.fileHandleForReading.readabilityHandler = nil }
+    }
 }
 
 private extension FileHandle {

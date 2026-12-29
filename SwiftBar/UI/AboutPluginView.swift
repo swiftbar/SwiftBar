@@ -61,7 +61,7 @@ struct AboutPluginView: View {
                 }
 
                 // Display additional plugin settings
-                if md.type != .Executable || md.runInBash == false || md.refreshOnOpen || md.collapseOnClose || md.persistentWebView {
+                if md.hasDisplayedSettings {
                     Divider().padding(.vertical, 4)
                     Text("Settings:").font(.headline).padding(.top, 4)
 

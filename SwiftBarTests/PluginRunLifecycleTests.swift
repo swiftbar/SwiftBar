@@ -63,6 +63,27 @@ struct PluginRunLifecycleTests {
         }
     }
 
+    @Test(arguments: [false, true]) func completedPluginRunReleasesItsProcess(packaged: Bool) async throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (plugin, _) = try makePlugin(in: root, packaged: packaged, "echo ok")
+        defer { plugin.terminate() }
+        try await waitForPluginOperation(plugin.operation)
+        let run = ScriptRun()
+        weak var process: Process?
+        let invocation = plugin.prepareInvocation(isCurrent: { true }, run: run) {
+            autoreleasepool {
+                let output = try? runScript(to: "/bin/echo", args: ["ok"], runInBash: false, launchProcess: {
+                    process = $0
+                    try run.launch($0)
+                })
+                return PluginInvocationResult(content: output?.out)
+            }
+        }
+        #expect(invocation() == "ok\n")
+        try await waitForPluginCondition(timeout: 5) { process == nil }
+    }
+
     @Test func commandsStartedByTheScriptEndWithIt() async throws {
         let root = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -244,7 +265,8 @@ struct PluginRunLifecycleTests {
     @Test func pluginBecomesExecutableWithoutTouchingOtherModeBits() async throws {
         let root = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let target = try makeTestScript("target's (1).sh", in: root, permissions: 0o640, "echo ok")
+        let target = try makeTestScript("target's (1).sh", in: root, permissions: 0o640,
+                                        "# <swiftbar.runInBash>false</swiftbar.runInBash>\necho ok")
         let link = root.appendingPathComponent("link.sh")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
         let plugin = ExecutablePlugin(fileURL: link, createSupportDirectories: false)
@@ -336,6 +358,27 @@ struct StreamableIdentityTests {
         try await waitForPluginCondition { FileManager.default.fileExists(atPath: url.path + ".closed") }
         #expect(throws: (any Error).self) { try plugin.writeStdin("nobody reads this") }
         #expect(plugin.lastState == .Streaming)
+    }
+
+    @Test(arguments: [0, 1]) func endedStreamReleasesItsPipes(status: Int) async throws {
+        let root = try makeTemporaryDirectory()
+        // The reader only sees the end of its input once SwiftBar has closed the pipe.
+        let url = try makeTestScript("ended.sh", in: root, """
+        # <swiftbar.type>Streamable</swiftbar.type>
+        # <swiftbar.runInBash>false</swiftbar.runInBash>
+        exec 3<&0
+        (cat <&3 >/dev/null 2>&1; touch "$0.closed") >/dev/null 2>&1 &
+        echo ready
+        exit \(status)
+        """)
+        let plugin = try #require(StreamablePlugin(fileURL: url, createSupportDirectories: false))
+        defer {
+            plugin.terminate()
+            try? FileManager.default.removeItem(at: root)
+        }
+        try await waitForPluginCondition { FileManager.default.fileExists(atPath: url.path + ".closed") }
+        #expect(plugin.lastState == (status == 0 ? .Streaming : .Failed))
+        #expect(plugin.content == (status == 0 ? "ready\n" : nil))
     }
 
     @Test func pluginDisabledAtLaunchGetsItsSupportDirectoriesWhenEnabled() throws {
