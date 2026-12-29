@@ -105,6 +105,7 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Menü Çubuğu Ayarlarını Aç";
 "APP_DISMISS" = "Kapat";
 "APP_QUIT" = "SwiftBar’dan Çık";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "Eklenti, <seconds> saniyelik zaman aşımı süresini aştığı için durduruldu.";
 "OK" = "Tamam";
 "CANCEL" = "Vazgeç";
 "APP_IMPORT_FROM_LINK_TITLE" = "Bu eklenti yüklensin mi?";

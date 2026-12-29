@@ -102,18 +102,22 @@ class ExecutablePlugin: TimerArmingPlugin {
     func disableTimer() {
         cancellable.forEach { $0.cancel() }
         cancellable.removeAll()
+        cronTimer?.invalidate()
+        cronTimer = nil
     }
 
     func disable() {
         lastState = .Disabled
         stopTimerArming()
         disableTimer()
+        operation?.cancel()
         prefs.disabledPlugins.append(id)
     }
 
     func terminate() {
         stopTimerArming()
         disableTimer()
+        operation?.cancel()
     }
 
     func enable() {
@@ -174,17 +178,17 @@ class ExecutablePlugin: TimerArmingPlugin {
     }
 
     func invoke() -> String? {
-        prepareInvocation(isCurrent: { true })()
+        prepareInvocation(run: ScriptRun(timeout: metadata?.timeout), isCurrent: { true })()
     }
 
-    func prepareInvocation(isCurrent: @escaping () -> Bool) -> () -> String? {
+    func prepareInvocation(run: ScriptRun, isCurrent: @escaping () -> Bool) -> () -> String? {
         onPluginMain {
             let environment = env
             let runInBash = metadata?.shouldRunInBash ?? true
             let command = file
-            return prepareInvocation(isCurrent: isCurrent) {
+            return prepareInvocation(isCurrent: isCurrent, run: run) {
                 do {
-                    let output = try runScript(to: command, env: environment, runInBash: runInBash)
+                    let output = try runScript(to: command, env: environment, runInBash: runInBash, launchProcess: run.launch)
                     return PluginInvocationResult(content: output.out, errorOutput: output.err)
                 } catch {
                     return PluginInvocationResult(error: error, message: (error as? ShellOutError)?.message ?? error.localizedDescription)

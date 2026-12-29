@@ -28,6 +28,7 @@ extension TimerArmingPlugin {
     /// Workers execute an immutable request. Only the current request may
     /// change UI-visible state; cancellation must gate errors as well as output.
     func prepareInvocation(isCurrent: @escaping () -> Bool,
+                           run: ScriptRun? = nil,
                            work: @escaping () -> PluginInvocationResult) -> () -> String?
     {
         let generation = onPluginMain { timerGeneration }
@@ -39,7 +40,10 @@ extension TimerArmingPlugin {
                 return true
             }
             guard canRun else { return nil }
-            let result = work()
+            var result = work()
+            if let error = run?.timeoutError {
+                result = PluginInvocationResult(error: error, message: error.localizedDescription)
+            }
             return onPluginMain {
                 guard self.timerGeneration == generation, isCurrent() else { return nil }
                 self.error = result.error
@@ -137,6 +141,7 @@ final class RunPluginOperation<T: Plugin>: Operation {
     /// Number of attempts of this refresh that already failed before this one.
     private let failedAttempts: Int
     private let retryDelay: (PluginRefreshReason, Int) -> TimeInterval?
+    private let run: ScriptRun
     private var invocation: (() -> String?)!
 
     init(plugin: T,
@@ -155,8 +160,9 @@ final class RunPluginOperation<T: Plugin>: Operation {
         // the current value here could adopt a newer refresh cycle's
         // generation and let a stale retry pass the currency check.
         scheduledTimerGeneration = timerGeneration ?? (plugin as? TimerArmingPlugin)?.timerGeneration
+        run = ScriptRun(timeout: plugin.metadata?.timeout)
         super.init()
-        invocation = plugin.prepareInvocation { [weak self] in
+        invocation = plugin.prepareInvocation(run: run) { [weak self] in
             guard let self else { return false }
             return onPluginMain {
                 !self.isCancelled && self.isCurrentTimerGeneration && self.plugin?.enabled == true
@@ -166,6 +172,7 @@ final class RunPluginOperation<T: Plugin>: Operation {
 
     override func cancel() {
         super.cancel()
+        run.stop()
         if !isExecuting {
             rearmTimerIfCurrent()
         }

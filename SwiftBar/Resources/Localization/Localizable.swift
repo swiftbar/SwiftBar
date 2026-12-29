@@ -45,6 +45,7 @@ enum Localizable {
         case Hide = "MM_HIDE"
         case HideOthers = "MM_HIDE_OTHERS"
         case ShowAll = "MM_SHOW_ALL"
+        case PluginTimedOutMessage = "APP_PLUGIN_TIMED_OUT_MESSAGE"
     }
 
     enum MenuBar: String {

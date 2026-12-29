@@ -105,6 +105,7 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Menüleisteneinstellungen öffnen";
 "APP_DISMISS" = "Schließen";
 "APP_QUIT" = "SwiftBar beenden";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "Das Plugin wurde beendet, weil es länger als das Zeitlimit von <seconds> Sekunden lief.";
 "OK" = "OK";
 "CANCEL" = "Abbrechen";
 "APP_IMPORT_FROM_LINK_TITLE" = "Dieses Plugin installieren?";

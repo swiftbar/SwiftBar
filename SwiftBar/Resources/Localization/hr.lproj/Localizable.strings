@@ -105,6 +105,7 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Otvori postavke trake izbornika";
 "APP_DISMISS" = "Zatvori";
 "APP_QUIT" = "Zatvori SwiftBar";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "Dodatak je zaustavljen jer je radio dulje od vremenskog ograničenja od <seconds> s.";
 "OK" = "U redu";
 "CANCEL" = "Odustani";
 "APP_IMPORT_FROM_LINK_TITLE" = "Instalirati ovaj dodatak?";

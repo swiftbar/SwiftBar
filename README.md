@@ -234,6 +234,8 @@ You can configure multiple schedules, using the sepparator `|`:
 <swiftbar.schedule>1 * * * *|2 * * * *</swiftbar.schedule>
 ```
 
+Schedules use your Mac's current time zone. Lists (`1,15`), ranges (`mon-fri`), steps (`*/5`), month and weekday names, and `0` or `7` for Sunday are supported. An optional sixth field at the start sets the seconds. When both the day of month and the day of week are set, either one is enough for the plugin to run.
+
 
 #### Other Parameters
 
@@ -242,6 +244,7 @@ You can configure multiple schedules, using the sepparator `|`:
 * `<swiftbar.runInBash>false</swiftbar.runInBash>` - doesn't wrap plugins in Bash when running
 * `<swiftbar.type>streamable</swiftbar.type>` - mark plugin as Streamable
 * `<swiftbar.environment>[var1=default value, var2=default value, ... ]</swiftbar.environment>` - this variables will be passed in plugin's environment, in later release SwiftBar will provide a UI to change values for these variables.
+* `<swiftbar.timeout>30</swiftbar.timeout>` - stops a Standard plugin that runs longer than this number of seconds and shows an error; the plugin runs again on its next refresh. By default there is no limit
 * `<swiftbar.persistentWebView>true</swiftbar.persistentWebView>` - makes WebView persistent, so it doesn't reload on each menu bar click
 
 #### Metadata for Binary Plugins
@@ -258,6 +261,8 @@ For Standard type of plugins, SwiftBar expects that plugin execution is finite, 
 - exit with code 0 and non-empty stdout - menu bar is built from the output
 - exit with code 0 and empty stdout - nothing in the menu bar
 - exit with code 1 - error shown in the menu bar
+
+SwiftBar doesn't wait for commands that the script leaves running in the background, and shows only the output received by the time the script exits. When a plugin is refreshed, disabled, or SwiftBar quits while the script is still running, SwiftBar sends `SIGTERM` to the script and the commands it started, followed by `SIGKILL` if it is still running a second later.
 
 Optionally, a standard plugin can be run on a repeatable schedule, configured in the plugin's file name or `schedule` metadata property.
 

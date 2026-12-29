@@ -74,10 +74,9 @@ struct PluginStateView: View {
             Spacer()
             Button(action: {
                 pluginManager.togglePlugin(plugin: plugin)
-                plugin.enabled.toggle()
             }, label: {
                 Circle()
-                    .foregroundColor($plugin.enabled.wrappedValue ? .green : .red)
+                    .foregroundColor(plugin.enabled ? .green : .red)
             }).help(Localizable.Preferences.ShortcutsColumnToggleHelp.localized)
             Spacer()
         }
@@ -95,7 +94,7 @@ struct PluginStateRefreshView: View {
         }, label: {
             Image(systemName: "arrow.triangle.2.circlepath")
         }).buttonStyle(.link)
-            .disabled(!$plugin.enabled.wrappedValue)
+            .disabled(!plugin.enabled)
             .help(Localizable.Preferences.ShortcutsColumnRefreshHelp.localized)
     }
 }
@@ -111,6 +110,11 @@ struct AddShortcutPluginView: View {
     @State var refreshUnit: String = "s"
     @ObservedObject var shortcutsManager = ShortcutsManager.shared
     @ObservedObject var prefs = PreferencesStore.shared
+
+    static func isValidRefreshValue(_ value: String) -> Bool {
+        guard value.allSatisfy(\.isNumber), let number = Int(value) else { return false }
+        return number > 0
+    }
 
     var body: some View {
         VStack {
@@ -185,7 +189,7 @@ struct AddShortcutPluginView: View {
                     isPresented = false
                     let plugin = PersistentShortcutPlugin(id: UUID().uuidString, name: name, shortcut: selectedShortcut, repeatString: refreshValue + refreshUnit, cronString: "")
                     pluginManager.addShortcutPlugin(plugin: plugin)
-                }.disabled(selectedShortcut.isEmpty || name.isEmpty || refreshValue.isEmpty || refreshValue.contains(where: { !$0.isNumber }))
+                }.disabled(selectedShortcut.isEmpty || name.isEmpty || !Self.isValidRefreshValue(refreshValue))
             }.padding(8)
         }
     }

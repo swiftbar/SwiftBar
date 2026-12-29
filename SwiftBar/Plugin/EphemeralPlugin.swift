@@ -15,18 +15,7 @@ class EphemeralPlugin: Plugin {
     var isFromLink = false
 
     var updateInterval: Double = pluginNeverUpdateInterval {
-        didSet {
-            cancellable.forEach { $0.cancel() }
-            cancellable.removeAll()
-
-            guard updateInterval != 0 else { return }
-            updateTimerPublisher
-                .autoconnect()
-                .receive(on: RunLoop.main)
-                .sink(receiveValue: { [weak self] _ in
-                    self?.terminate()
-                }).store(in: &cancellable)
-        }
+        didSet { scheduleExit() }
     }
 
     private var _metadata: PluginMetadata?
@@ -83,19 +72,33 @@ class EphemeralPlugin: Plugin {
         self.content = content
         lastUpdated = Date()
         if exitAfter != 0 {
+            // didSet does not run for assignments in the initializer.
             updateInterval = exitAfter
-            updateTimerPublisher
-                .autoconnect()
-                .receive(on: invokeQueue)
-                .sink(receiveValue: { [weak self] _ in
-                    self?.terminate()
-                }).store(in: &cancellable)
+            scheduleExit()
         }
+    }
+
+    /// Removes the plugin after `updateInterval` seconds. Zero and values that are not a duration mean never.
+    private func scheduleExit() {
+        cancellable.forEach { $0.cancel() }
+        cancellable.removeAll()
+
+        guard updateInterval.isFinite, updateInterval > 0 else {
+            if updateInterval != 0 { updateInterval = 0 }
+            return
+        }
+        updateTimerPublisher
+            .autoconnect()
+            .receive(on: DispatchQueue.main)
+            .sink(receiveValue: { [weak self] _ in
+                self?.terminate()
+            }).store(in: &cancellable)
     }
 
     func disable() {}
 
     func terminate() {
+        cancellable.removeAll()
         delegate.pluginManager.setEphemeralPlugin(pluginId: id, content: "")
     }
 
