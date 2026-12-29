@@ -72,6 +72,77 @@ struct PluginRunLifecycleTests {
         try await waitForPluginCondition(timeout: 5) { !isAlive(child) }
     }
 
+    private static let cron = "# <swiftbar.schedule>0 0 1 1 *</swiftbar.schedule>"
+
+    /// Interval, cron, and never refreshing plugins, as metadata and the interval in the file name.
+    @Test(arguments: [false, true], [("", "1h"), (cron, "1h"), ("", "never")])
+    func runInterruptedBySleepRunsAgainOnWake(packaged: Bool, schedule: (metadata: String, interval: String)) async throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (plugin, script) = try makePlugin(in: root, packaged: packaged, metadata: schedule.metadata, interval: schedule.interval,
+                                              "echo run >> \"$0.runs\"\n" + Self.stubborn)
+        defer { plugin.terminate() }
+        func runs() -> String? { try? String(contentsOfFile: script.path + ".runs", encoding: .utf8) }
+        let pid = try await waitForStart(script)
+        let interrupted = plugin.operation
+        plugin.terminate()
+        plugin.terminate()
+        try await waitForPluginOperation(interrupted)
+        #expect(!isAlive(pid))
+        #expect(runs() == "run\n", "A stopped plugin must stay stopped until it is started")
+
+        try Data().write(to: URL(fileURLWithPath: script.path + ".quick"))
+        plugin.start()
+        try #require(plugin.operation !== interrupted)
+        #expect(plugin.lastRefreshReason == .WakeFromSleep)
+        try await waitForPluginOperation(plugin.operation)
+        #expect(plugin.content == "quick\n")
+        #expect(runs() == "run\nrun\n")
+
+        // The repeated run completed, so the next wake follows the schedule again.
+        guard schedule.interval != "never" else { return }
+        let completed = plugin.operation
+        plugin.terminate()
+        plugin.start()
+        #expect(plugin.operation === completed)
+        #expect(runs() == "run\nrun\n")
+    }
+
+    @Test(arguments: [false, true]) func queuedRunInterruptedBySleepRunsOnWakeUnlessDisabled(packaged: Bool) async throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (plugin, script) = try makePlugin(in: root, packaged: packaged, "echo run >> \"$0.runs\"\n")
+        defer {
+            plugin.terminate()
+            PreferencesStore.shared.disabledPlugins.removeAll { $0 == plugin.id }
+        }
+        func runs() -> String? { try? String(contentsOfFile: script.path + ".runs", encoding: .utf8) }
+        try await waitForPluginOperation(plugin.operation)
+        let queue = OperationQueue()
+        (plugin as? ExecutablePlugin)?.invokeQueue = queue
+        (plugin as? PackagedPlugin)?.invokeQueue = queue
+
+        queue.isSuspended = true
+        plugin.refresh(reason: .MenuAction)
+        plugin.terminate()
+        queue.isSuspended = false
+        plugin.start()
+        try await waitForPluginOperation(plugin.operation)
+        #expect(runs() == "run\nrun\n")
+
+        queue.isSuspended = true
+        plugin.refresh(reason: .MenuAction)
+        plugin.terminate()
+        plugin.disable()
+        PreferencesStore.shared.disabledPlugins.removeAll { $0 == plugin.id }
+        let disabled = plugin.operation
+        queue.isSuspended = false
+        plugin.start()
+        #expect(plugin.operation === disabled)
+        try await waitForPluginCondition { queue.operationCount == 0 }
+        #expect(runs() == "run\nrun\n")
+    }
+
     @Test(arguments: [false, true]) func cancelledQueuedRunNeverLaunches(packaged: Bool) async throws {
         let root = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

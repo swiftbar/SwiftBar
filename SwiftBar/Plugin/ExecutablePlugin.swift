@@ -55,6 +55,8 @@ class ExecutablePlugin: TimerArmingPlugin {
     var cancellable: Set<AnyCancellable> = []
     var timerGeneration: UInt = 0
     var timerArmingEnabled = true
+    /// Set when terminate() ended a run before it finished, so that start() repeats it.
+    private var wasInterrupted = false
 
     let prefs = PreferencesStore.shared
 
@@ -111,12 +113,16 @@ class ExecutablePlugin: TimerArmingPlugin {
         stopTimerArming()
         disableTimer()
         operation?.cancel()
+        wasInterrupted = false
         prefs.disabledPlugins.append(id)
     }
 
     func terminate() {
         stopTimerArming()
         disableTimer()
+        if let operation, !operation.isFinished, !operation.isCancelled {
+            wasInterrupted = true
+        }
         operation?.cancel()
     }
 
@@ -127,6 +133,11 @@ class ExecutablePlugin: TimerArmingPlugin {
 
     func start() {
         beginTimerArmingCycle()
+        // lastUpdated already counts the interrupted run, so the schedule would skip it.
+        if wasInterrupted {
+            refresh(reason: .WakeFromSleep)
+            return
+        }
         // Check if this is a wake from sleep event by checking if lastUpdated exists
         if lastUpdated != nil {
             // Handle wake from sleep differently - check if it's time to update based on schedule
@@ -170,6 +181,7 @@ class ExecutablePlugin: TimerArmingPlugin {
         beginTimerArmingCycle()
         disableTimer()
         operation?.cancel()
+        wasInterrupted = false
 
         if reloadMetadata { refreshPluginMetadata() }
         lastRefreshReason = reason
