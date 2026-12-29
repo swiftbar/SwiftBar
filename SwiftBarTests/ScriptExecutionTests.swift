@@ -26,6 +26,25 @@ func isAlive(_ pid: pid_t) -> Bool {
 }
 
 struct ScriptOutputTests {
+    @Test func failedLaunchesReleaseTheirPipes() throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let script = directory.appendingPathComponent("broken.sh")
+        try "#!/missing/interpreter\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        func openDescriptors() -> Int { (0 ..< getdtablesize()).filter { fcntl($0, F_GETFD) != -1 }.count }
+
+        let before = openDescriptors()
+        for _ in 0 ..< 200 {
+            autoreleasepool {
+                _ = #expect(throws: ShellOutError.self) { try runScript(to: script.path, runInBash: false) }
+            }
+        }
+        // Tests that run at the same time open some too, but not the 400 of a leak.
+        let leaked = openDescriptors() - before
+        #expect(leaked < 200)
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func bothPipesAreDrainedTogether(fails: Bool) throws {
         let directory = try makeTemporaryDirectory()

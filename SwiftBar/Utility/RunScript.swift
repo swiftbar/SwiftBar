@@ -378,6 +378,8 @@ private extension Process {
                 try launch()
             } catch {
                 os_log("Failed to launch plugin", log: Log.plugin, type: .error)
+                // Process keeps the handler, and with it the exit pipe, if it never launched.
+                terminationHandler = nil
                 // An unlaunched Process has no terminationStatus, and its
                 // unwritten pipes cannot be drained to EOF while still open.
                 throw ShellOutError(terminationStatus: -1, errorData: Data(error.localizedDescription.utf8), outputData: Data())

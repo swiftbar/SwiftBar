@@ -7,7 +7,8 @@ public class ReloadPluginIntentHandler: NSObject, ReloadPluginIntentHandling {
         // plugin.operation ownership it manages) is serialized on main.
         DispatchQueue.main.async {
             guard let pluginID = intent.plugin?.identifier,
-                  let plugin = delegate.pluginManager.plugins.first(where: { $0.id == pluginID })
+                  // Actions saved by older versions hold the file name of a streamable plugin.
+                  let plugin = delegate.pluginManager.getPluginByNameOrID(identifier: pluginID)
             else {
                 completion(ReloadPluginIntentResponse(code: .failure, userActivity: nil))
                 return

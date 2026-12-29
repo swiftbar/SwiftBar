@@ -274,6 +274,30 @@ struct StreamableLifecycleTests {
         return condition()
     }
 
+    @Test func shortcutActionsSavedWithAFileNameStillFindThePlugin() async throws {
+        let url = try makeScript("sleep 20")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let plugin = try #require(StreamablePlugin(fileURL: url, createSupportDirectories: false))
+        let previousManager = delegate.pluginManager
+        let manager = TestDirectoryPluginManager(pluginDirectoryURL: url.deletingLastPathComponent())
+        delegate.pluginManager = manager
+        manager.plugins.append(plugin)
+        defer {
+            plugin.terminate()
+            manager.plugins.removeAll { $0 === plugin }
+            PreferencesStore.shared.disabledPlugins.removeAll { $0 == plugin.id }
+            delegate.pluginManager = previousManager
+        }
+        let object = SKPlugin(identifier: url.lastPathComponent, display: plugin.name)
+        let disable = DisablePluginIntent(), enable = EnablePluginIntent(), reload = ReloadPluginIntent()
+        (disable.plugin, enable.plugin, reload.plugin) = (object, object, object)
+        #expect(await withCheckedContinuation { done in DisablePluginIntentHandler().handle(intent: disable) { done.resume(returning: $0.code == .success) } })
+        #expect(!plugin.enabled)
+        #expect(await withCheckedContinuation { done in EnablePluginIntentHandler().handle(intent: enable) { done.resume(returning: $0.code == .success) } })
+        #expect(plugin.enabled)
+        #expect(await withCheckedContinuation { done in ReloadPluginIntentHandler().handle(intent: reload) { done.resume(returning: $0.code == .success) } })
+    }
+
     @Test func outputDuringABusyMainThreadIsJoined() async throws {
         let url = try makeScript("i=0; while [ $i -lt 2000 ]; do i=$((i+1)); printf '%s\\n~~~\\n' $i; done; : > \"$0.done\"; sleep 60")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
