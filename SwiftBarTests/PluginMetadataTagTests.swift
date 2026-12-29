@@ -14,6 +14,17 @@ struct PluginMetadataTagTests {
         #expect(!PluginMetadata.parser(script: "<xbar.dependencies>ruby</xbar.dependencies>").isEmpty)
     }
 
+    @Test(arguments: [
+        "<xbar.var>string(NAME=\"x\"): Name.</xbar.var>", "<swiftbar.environment>[A=b]</swiftbar.environment>",
+        "<swiftbar.schedule>* * * * *</swiftbar.schedule>", "<swiftbar.type>streamable</swiftbar.type>",
+        "<swiftbar.runInBash>false</swiftbar.runInBash>", "<swiftbar.refreshOnOpen>true</swiftbar.refreshOnOpen>",
+        "<swiftbar.collapseOnClose>true</swiftbar.collapseOnClose>", "<swiftbar.persistentWebView>true</swiftbar.persistentWebView>",
+        "<swiftbar.droptypes>public.url</swiftbar.droptypes>",
+    ])
+    func everythingTheAboutWindowShowsCountsAsMetadata(tag: String) {
+        #expect(!PluginMetadata.parser(script: tag).isEmpty)
+    }
+
     @Test(arguments: ["xbar.about", "xbar.abouturl", "bitbar.about", "bitbar.abouturl"])
     func aboutLinkAcceptsDocumentedTags(tag: String) {
         let metadata = PluginMetadata.parser(script: "<\(tag)>https://example.com/about</\(tag)>")

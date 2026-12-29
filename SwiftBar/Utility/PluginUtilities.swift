@@ -41,6 +41,7 @@ extension TimerArmingPlugin {
             }
             guard canRun else { return nil }
             var result = work()
+            run?.finish()
             if let error = run?.timeoutError {
                 result = PluginInvocationResult(error: error, message: error.localizedDescription)
             }

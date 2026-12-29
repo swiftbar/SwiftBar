@@ -25,9 +25,32 @@ struct StreamContentParserLimitTests {
         var parser = StreamContentParser(useTrailingSeparator: false, blockLimit: 1000)
         var last = ""
         for _ in 0 ..< 500 { last = parser.consume(String(repeating: "●", count: 50)).last ?? last }
-        #expect(last.utf8.count <= 1200)
+        #expect(last.utf8.count <= 1000)
         #expect(last.allSatisfy { $0 == "●" })
         #expect(parser.consume("\n~~~\nnext\n") == ["next\n"])
+    }
+
+    @Test(arguments: [false, true]) func singleLineLongerThanTheLimitIsCut(trailing: Bool) throws {
+        var parser = StreamContentParser(useTrailingSeparator: trailing, blockLimit: 1000)
+        // The odd prefix puts the cut in the middle of a character.
+        for line in ["x" + String(repeating: "●", count: 2000), "xx" + String(repeating: "●", count: 2000)] {
+            let unfinished = parser.consume(line).last
+            let block = try #require(parser.consume(trailing ? "\n~~~\n" : "\n").last)
+            for text in [unfinished, block].compactMap({ $0 }) {
+                #expect(text.utf8.count <= 1000 && text.utf8.count > 400)
+                #expect(text.allSatisfy { $0 == "●" || $0 == "\n" })
+            }
+            let whole = parser.consume("first\n" + line + "\n" + (trailing ? "~~~\n" : "")).last
+            #expect(try #require(whole).utf8.count <= 1000)
+            #expect(parser.consume("~~~\nlast\n~~~\n").last == (trailing ? "last\n" : ""))
+        }
+    }
+
+    @Test func finishedAndUnfinishedLinesShareTheLimit() {
+        var parser = StreamContentParser(useTrailingSeparator: false, blockLimit: 1000)
+        let last = parser.consume(String(repeating: "line\n", count: 190) + String(repeating: "y", count: 900)).last
+        #expect((last?.utf8.count ?? .max) <= 1000)
+        #expect(last?.hasSuffix("yyy") == true)
     }
 
     @Test func unchangedContentIsNotEmittedAgain() {

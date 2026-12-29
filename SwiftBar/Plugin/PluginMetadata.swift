@@ -112,6 +112,15 @@ class PluginMetadata: ObservableObject {
             && previewImageURL == nil
             && dependencies.isEmpty
             && aboutURL == nil
+            && environment.isEmpty
+            && variables.isEmpty
+            && dropTypes.isEmpty
+            && !hasDisplayedSettings
+    }
+
+    /// Whether the About window lists any plugin settings.
+    var hasDisplayedSettings: Bool {
+        type != .Executable || !schedule.isEmpty || !runInBash || refreshOnOpen || collapseOnClose || persistentWebView
     }
 
     var nextDate: Date? {

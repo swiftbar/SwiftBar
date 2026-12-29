@@ -65,9 +65,59 @@ struct ScriptOutputTests {
         #expect(result.out == String(repeating: "x", count: 50000) + "done\n")
     }
 
-    @Test func outputWrittenByAHelperJustAfterExitIsKept() throws {
-        let result = try runScript(to: "/bin/sh", args: ["-c", "(sleep 0.1; echo late) & echo early"], runInBash: false)
-        #expect(result.out == "early\nlate\n")
+    private func readOutput(of script: String, gracePeriod: TimeInterval = scriptOutputGracePeriod,
+                            poll: (UnsafeMutablePointer<pollfd>?, nfds_t, Int32) -> Int32 = Darwin.poll) throws -> (Process, String)
+    {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script]
+        let (output, error, exit, exited) = (Pipe(), Pipe(), Pipe(), DispatchSemaphore(value: 0))
+        process.standardOutput = output
+        process.standardError = error
+        process.terminationHandler = { _ in
+            exited.signal()
+            try? exit.fileHandleForWriting.write(contentsOf: Data([0]))
+        }
+        try process.run()
+        let result = readScriptOutput(output: output, error: error, exit: exit, exited: exited, gracePeriod: gracePeriod, poll: poll)
+        return (process, String(decoding: result.output, as: UTF8.self))
+    }
+
+    // Reading ends with the pipes, so the long grace period only matters on a busy machine.
+    @Test func outputWrittenByAHelperAfterExitIsKept() throws {
+        #expect(try readOutput(of: "(while kill -0 $$ 2>/dev/null; do sleep 0.02; done; echo late) & echo early", gracePeriod: 60).1 == "early\nlate\n")
+    }
+
+    @Test func failedPollStillWaitsForTheExit() throws {
+        // More output than a pipe holds: the script can only exit if somebody keeps reading.
+        let (process, _) = try readOutput(of: "sleep 0.3; head -c 300000 /dev/zero; exit 7", poll: { _, _, _ in
+            errno = ENOMEM
+            return -1
+        })
+        #expect(!process.isRunning)
+        #expect(process.terminationStatus == 7)
+    }
+
+    @Test(arguments: [false, true]) func backgroundChildCanPrintAfterTheRun(streaming: Bool) throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let script = try makeTestScript("later.sh", in: directory, """
+        (
+          while [ ! -e "$0.returned" ]; do sleep 0.05; done
+          sleep 0.2
+          head -c 300000 /dev/zero && head -c 300000 /dev/zero >&2 && touch "$0.survived"
+        ) &
+        echo done
+        """)
+        var updates = 0
+        let result = try runScript(to: script.path, runInBash: false, streamOutput: streaming, onOutputUpdate: { _ in updates += 1 })
+        #expect(result.out == "done\n")
+        let updatesDuringRun = updates
+        try Data().write(to: URL(fileURLWithPath: script.path + ".returned"))
+        let deadline = Date().addingTimeInterval(20)
+        while !FileManager.default.fileExists(atPath: script.path + ".survived"), Date() < deadline { usleep(20000) }
+        #expect(FileManager.default.fileExists(atPath: script.path + ".survived"))
+        #expect(updates == updatesDuringRun)
     }
 
     @Test func invalidBytesDoNotDiscardTheOutput() throws {
@@ -214,6 +264,88 @@ struct ScriptRunTests {
         let late = Process()
         late.executableURL = URL(fileURLWithPath: "/usr/bin/true")
         #expect(throws: CocoaError.self) { try ScriptRun(registry: registry).launch(late) }
+    }
+
+    /// The shell exits on SIGTERM, but a command it started ignores it.
+    private static let stubbornChild = """
+    (trap '' TERM; touch "$0.ready"; while :; do sleep 0.05; done) &
+    echo $! > "$0.child"
+    wait
+    """
+
+    private func child(in directory: URL) throws -> pid_t {
+        try #require(processID(in: directory.appendingPathComponent("run.sh.child")))
+    }
+
+    private func waitForEnd(of pid: pid_t) -> Bool {
+        let deadline = Date().addingTimeInterval(10)
+        while isAlive(pid), Date() < deadline { usleep(20000) }
+        return !isAlive(pid)
+    }
+
+    @Test(arguments: ["stop", "timeout", "finished"]) func childIgnoringTerminationIsKilledWithItsScript(reason: String) throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let run = ScriptRun(timeout: reason == "timeout" ? 1 : nil)
+        let (process, _) = try launch(Self.stubbornChild, run: run, in: directory)
+        let child = try child(in: directory)
+        defer { kill(child, SIGKILL) }
+        if reason != "timeout" { run.stop() }
+        process.waitUntilExit()
+        if reason == "finished" { run.finish() }
+        #expect(waitForEnd(of: child))
+        #expect((run.timeoutError != nil) == (reason == "timeout"))
+    }
+
+    @Test(arguments: [false, true]) func quittingKillsChildrenThatIgnoreTermination(stoppedBefore: Bool) throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = RunningScriptRegistry(notificationCenter: NotificationCenter())
+        let run = ScriptRun(registry: registry)
+        let (process, _) = try launch(Self.stubbornChild, run: run, in: directory)
+        let child = try child(in: directory)
+        defer { kill(child, SIGKILL) }
+        if stoppedBefore {
+            run.stop()
+            process.waitUntilExit()
+            run.finish()
+        }
+        registry.terminateAll()
+        // The signal has been sent by now, only the exit itself may take a moment.
+        usleep(100_000)
+        #expect(!isAlive(child))
+    }
+
+    @Test(arguments: [false, true]) func childrenLeftByAFinishedScriptStayAlive(finished: Bool) throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = RunningScriptRegistry(notificationCenter: NotificationCenter())
+        let run = ScriptRun(timeout: 0.5, registry: registry)
+        let (process, _) = try launch("sleep 30 &\necho $! > \"$0.child\"\ntouch \"$0.ready\"", run: run, in: directory)
+        let child = try child(in: directory)
+        defer { kill(child, SIGKILL) }
+        process.waitUntilExit()
+        if finished { run.finish() }
+        run.stop()
+        registry.terminateAll()
+        usleep(1_500_000)
+        #expect(isAlive(child))
+        #expect(run.timeoutError == nil)
+    }
+
+    @Test func finishedRunReleasesItsProcess() throws {
+        let run = ScriptRun()
+        weak var process: Process?
+        try autoreleasepool {
+            try runScript(to: "/bin/echo", runInBash: false, launchProcess: {
+                process = $0
+                try run.launch($0)
+            })
+            run.finish()
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while process != nil, Date() < deadline { usleep(10000) }
+        #expect(process == nil)
     }
 
     @Test func quittingLetsScriptsCleanUp() throws {

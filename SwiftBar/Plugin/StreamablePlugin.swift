@@ -33,7 +33,7 @@ struct StreamContentParser {
                 changedLeadingBlock = !useTrailingSeparator
             } else {
                 block += line + "\n"
-                dropOldestLines()
+                block = newestLines(of: block)
                 changedLeadingBlock = true
             }
         }
@@ -47,7 +47,7 @@ struct StreamContentParser {
             // Hold possible separator fragments until their line is complete.
             let hasPartialText = !pendingLine.isEmpty && !"~~~".hasPrefix(pendingLine)
             if changedLeadingBlock || hasPartialText {
-                let leadingBlock = block + (hasPartialText ? pendingLine : "")
+                let leadingBlock = newestLines(of: block + (hasPartialText ? pendingLine : ""))
                 if leadingBlock != lastLeadingBlock {
                     lastLeadingBlock = leadingBlock
                     completedBlocks.append(leadingBlock)
@@ -57,20 +57,16 @@ struct StreamContentParser {
         return completedBlocks
     }
 
-    /// Trims well below the limit, so that a long block is not moved again for every line.
-    private mutating func dropOldestLines() {
-        let size = block.utf8.count
-        guard size > blockLimit else { return }
-        let cut = block.utf8.index(block.startIndex, offsetBy: size - blockLimit * 3 / 4)
-        // The last newline ends the block, so keep the last line even if it is too long on its own.
-        guard let newline = block.utf8[cut...].firstIndex(of: UInt8(ascii: "\n")),
-              case let nextLine = block.utf8.index(after: newline), nextLine < block.endIndex
-        else {
-            let lastLine = block.utf8.dropLast().lastIndex(of: UInt8(ascii: "\n")).map { block.utf8.index(after: $0) }
-            block.removeSubrange(..<(lastLine ?? block.startIndex))
-            return
+    /// Drops the oldest whole lines beyond the limit, or cuts the last line if it is too long on
+    /// its own. Trims well below the limit, so that a long block is not moved again for every line.
+    private func newestLines(of text: String) -> String {
+        guard text.utf8.count > blockLimit else { return text }
+        var tail = Data()
+        tail.appendKeepingTail(Data(text.utf8), limit: blockLimit * 3 / 4)
+        if let newline = tail.firstIndex(of: UInt8(ascii: "\n")), newline + 1 < tail.endIndex {
+            tail.removeSubrange(...newline)
         }
-        block.removeSubrange(..<nextLine)
+        return String(decoding: tail, as: UTF8.self)
     }
 }
 
@@ -201,6 +197,7 @@ class StreamablePlugin: Plugin {
         let name = name
 
         let operation = BlockOperation { [weak self] in
+            defer { invocation.run.finish() }
             do {
                 let output = try runScript(to: file, process: invocation.process,
                                            env: environment, runInBash: runInBash,
@@ -232,6 +229,7 @@ class StreamablePlugin: Plugin {
                     if let errorOutput = output.err, !errorOutput.isEmpty {
                         self.debugInfo.addEvent(type: .ContentUpdateError, value: errorOutput)
                     }
+                    self.releaseInvocation()
                 }
             } catch {
                 DispatchQueue.main.async { [weak self] in
@@ -239,6 +237,7 @@ class StreamablePlugin: Plugin {
                     self.error = error
                     self.lastState = .Failed
                     self.content = nil
+                    self.releaseInvocation()
                 }
             }
         }
@@ -246,10 +245,17 @@ class StreamablePlugin: Plugin {
         invokeQueue.addOperation(operation)
     }
 
+    /// Lets go of an ended process and its pipes. The operation refers to them too.
+    private func releaseInvocation() {
+        currentInvocation = nil
+        operation = nil
+    }
+
     private func stopCurrentInvocation() {
         let previous = currentInvocation
         currentInvocation = nil
         operation?.cancel()
+        operation = nil
         guard let previous else { return }
         try? previous.stdin.fileHandleForWriting.close()
         previous.run.stop()
