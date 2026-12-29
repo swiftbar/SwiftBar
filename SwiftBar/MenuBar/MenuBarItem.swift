@@ -82,22 +82,28 @@ class MenubarItem: NSObject {
 
     private var aboutPopover = NSPopover()
     private var errorPopover = NSPopover()
-    private var webPopover = NSPopover()
-    private var popoverDismissMonitor: Any?
+    private(set) var webPopover = NSPopover()
+    /// URL of the page currently held by `webPopover`.
+    private var webPopoverURL: URL?
+    private(set) var popoverDismissMonitor: Any?
     private let popoverDismissEventMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
 
     var titleLines: [String] = [] {
         didSet {
-            currentTitleLineIndex = -1
+            // Content updates arrive more often than the cycle interval, so
+            // the position and a running timer survive them.
+            if !titleLines.indices.contains(currentTitleLineIndex) {
+                currentTitleLineIndex = 0
+            }
             guard titleLines.count > 1 else {
                 disableTitleCycle()
                 return
             }
-            enableTitleCycle()
+            restoreTitleCycleIfNeeded()
         }
     }
 
-    var currentTitleLineIndex: Int = -1
+    var currentTitleLineIndex: Int = 0
 
     var currentTitleLine: String {
         guard titleLines.indices.contains(currentTitleLineIndex) else {
@@ -125,6 +131,7 @@ class MenubarItem: NSObject {
         self.visibilityDidChange = visibilityDidChange
         self.statusBarMenu = statusBarMenu
         super.init()
+        [aboutPopover, errorPopover, webPopover].forEach { $0.delegate = self }
         barItem.button?.action = #selector(barItemClicked)
         barItem.button?.target = self
         guard plugin != nil else {
@@ -133,7 +140,6 @@ class MenubarItem: NSObject {
             syncMenuAttachment()
             return
         }
-        webPopover.delegate = self
         barItem.autosaveName = plugin?.id
         statusBarMenu.delegate = self
         replacePlugin(plugin)
@@ -143,6 +149,7 @@ class MenubarItem: NSObject {
         contentUpdateCancellable?.cancel()
         titleCycleCancellable?.cancel()
         stalenessCheckCancellable?.cancel()
+        stopPopupMonitor()
     }
 
     func enableTitleCycle() {
@@ -156,6 +163,7 @@ class MenubarItem: NSObject {
 
     func disableTitleCycle() {
         titleCycleCancellable?.cancel()
+        titleCycleCancellable = nil
     }
 
     func show() {
@@ -170,7 +178,7 @@ class MenubarItem: NSObject {
         dispatchPrecondition(condition: .onQueue(.main))
         let wasCyclingTitles = titleCycleCancellable != nil
         contentUpdateCancellable?.cancel()
-        titleCycleCancellable?.cancel()
+        disableTitleCycle()
         stalenessCheckCancellable?.cancel()
         self.plugin = plugin
         // Only update autosaveName when we have a plugin so that a nil plugin
@@ -197,7 +205,6 @@ class MenubarItem: NSObject {
                 guard let self, let plugin, self.plugin === plugin else { return }
                 // Concurrent setters can publish an older value after a newer
                 // one. Notifications invalidate the menu; storage owns its value.
-                self.disableTitleCycle()
                 self._updateMenu(content: plugin.content)
             }
 
@@ -302,7 +309,6 @@ extension MenubarItem: NSMenuDelegate {
         // if plugin was refreshed when menu was opened refresh on menu close
         if refreshOnClose {
             refreshOnClose = false
-            disableTitleCycle()
             _updateMenu(content: plugin?.content)
         }
     }
@@ -478,7 +484,10 @@ extension MenubarItem {
     }
 
     func startPopupMonitor() {
-        popoverDismissMonitor = NSEvent.addGlobalMonitorForEvents(matching: popoverDismissEventMask, handler: popoverHideHandler) as? NSObject
+        stopPopupMonitor()
+        popoverDismissMonitor = NSEvent.addGlobalMonitorForEvents(matching: popoverDismissEventMask) { [weak self] event in
+            self?.popoverHideHandler(event)
+        }
     }
 
     func stopPopupMonitor() {
@@ -538,10 +547,11 @@ extension MenubarItem {
             startPopupMonitor()
         }
 
-        guard webPopover.contentViewController == nil || plugin?.metadata?.persistentWebView == false else {
+        guard webPopover.contentViewController == nil || !keepsWebViewContent || webPopoverURL != url else {
             return
         }
 
+        webPopoverURL = url
         let urlRequest = URLRequest(url: url)
         webPopover.behavior = .transient
         webPopover.contentViewController = NSHostingController(
@@ -566,14 +576,24 @@ extension MenubarItem {
 
         // Normal popover behavior for non-detached popovers
         webPopover.performClose(sender)
-        if plugin?.metadata?.persistentWebView == false {
+        if !keepsWebViewContent {
             resetWebPopoverContent()
         }
         stopPopupMonitor()
     }
 
+    private var keepsWebViewContent: Bool {
+        plugin?.metadata?.persistentWebView == true
+    }
+
+    /// Covers a detached popover too, which lives on as a regular window.
+    private var isWebPopoverVisible: Bool {
+        webPopover.isShown || webPopover.contentViewController?.view.window?.isVisible == true
+    }
+
     func resetWebPopoverContent() {
         webPopover.contentViewController = nil
+        webPopoverURL = nil
     }
 
     func popoverHideHandler(_ event: NSEvent?) {
@@ -652,13 +672,15 @@ extension MenubarItem {
                 currentMenuTree = []
                 currentHeaderLines = []
                 pluginItemCount = 0
+                disableTitleCycle()
+                removeHotKeys()
                 hide()
             }
             return
         }
 
         let parts = splitScriptOutput(scriptOutput: scriptOutput)
-        let newTree = MenuItemNode.buildMenuTree(from: parts.body)
+        let newTree = MenuItemNode.buildMenuTree(from: parts.body, reusing: currentMenuTree)
 
         // Use incremental diff if we have a previous tree to compare against
         if !currentMenuTree.isEmpty {
@@ -668,24 +690,58 @@ extension MenubarItem {
         }
     }
 
+    /// Renders theme-dependent colors and images again without touching the
+    /// menu structure or web popover.
+    func updateAppearance() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        statusBarMenu.items.prefix(pluginItemCount).forEach { updateAppearance(of: $0) }
+        if !titleLines.isEmpty {
+            setMenuTitle(title: currentTitleLine)
+        }
+    }
+
+    private func updateAppearance(of item: NSMenuItem) {
+        if let params = item.representedObject as? MenuLineParameters {
+            if let foldView = item.view as? FoldableMenuItemView {
+                let titleInfo = foldableTitleInfo(with: params)
+                foldView.update(
+                    attributedTitle: titleInfo.normal,
+                    highlightedTitle: titleInfo.highlighted,
+                    image: params.image,
+                    badge: params.badge
+                )
+            } else {
+                configureMenuImage(on: item, title: atributedTitle(with: params).title, params: params)
+            }
+        }
+        item.submenu?.items.forEach { updateAppearance(of: $0) }
+    }
+
     /// Full rebuild: clears everything and recreates from scratch.
     /// Used on first render, error states, or as a fallback.
     private func fullRebuildMenu(content: String?) {
         statusBarMenu.removeAllItems()
-        removeHotKeys()
+        // Error and empty states return early: tracking of the removed content
+        // must not survive for the next update to diff against.
+        currentMenuTree = []
+        currentHeaderLines = []
+        pluginItemCount = 0
         prevItems.removeAll()
         prevLevel = 0
         expandedFoldItems.removeAll()
         foldChildItems.removeAll()
         // Note: expandedFoldLines is intentionally NOT cleared here
         // so that fold state survives full rebuilds.
-        resetWebPopoverContent()
+        if !keepsWebViewContent, !isWebPopoverVisible {
+            resetWebPopoverContent()
+        }
         show()
         defer {
             reapplyOpenMenuStateIfNeeded()
         }
 
         if plugin?.lastState == .Failed {
+            removeHotKeys()
             titleLines = ["􀇾"]
             barItem.button?.title = "􀇾"
             buildStandardMenu()
@@ -695,7 +751,14 @@ extension MenubarItem {
         guard let scriptOutput = content,
               !scriptOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || plugin?.lastState == .Loading
         else {
+            disableTitleCycle()
+            removeHotKeys()
             if plugin?.metadata?.alwaysVisible == true {
+                if titleLines == ["􀇾"] {
+                    // The error is over, and there is no title to replace its icon
+                    titleLines = [plugin?.name ?? ""]
+                    setMenuTitle(title: currentTitleLine)
+                }
                 buildStandardMenu()
             } else {
                 hide()
@@ -716,7 +779,7 @@ extension MenubarItem {
         for node in tree {
             if node.isSeparator {
                 statusBarMenu.addItem(NSMenuItem.separator())
-            } else if let item = buildMenuItem(params: MenuLineParameters(line: node.workingLine)) {
+            } else if let item = buildMenuItem(params: node.params) {
                 statusBarMenu.addItem(item)
                 buildSubmenuItems(for: item, from: node, into: statusBarMenu)
             }
@@ -741,7 +804,12 @@ extension MenubarItem {
     private func incrementalUpdateMenu(content: String, header: [String], body: [String], newTree: [MenuItemNode]) {
         dispatchPrecondition(condition: .onQueue(.main))
 
-        if body.isEmpty || header.count != currentHeaderLines.count {
+        let headerRows = Self.headerMenuRows(for: header)
+        let currentHeaderRows = Self.headerMenuRows(for: currentHeaderLines)
+        if body.isEmpty || header.count != currentHeaderLines.count
+            || headerRows.map(\.isVisible) != currentHeaderRows.map(\.isVisible)
+            || (header != currentHeaderLines && (headerRows + currentHeaderRows).contains(where: { $0.level > 0 }))
+        {
             fullRebuildMenu(content: content)
             return
         }
@@ -750,15 +818,12 @@ extension MenubarItem {
         if header != currentHeaderLines {
             titleLines = header
             currentHeaderLines = header
-            setMenuTitle(title: header.first ?? "")
+            setMenuTitle(title: currentTitleLine)
             // Patch header items in the menu for multi-line titles
-            if header.count > 1 {
-                for (index, line) in header.enumerated() {
-                    guard index < statusBarMenu.items.count else { break }
-                    let item = statusBarMenu.items[index]
-                    guard !item.isSeparatorItem else { break }
-                    patchMenuItem(item, with: MenuLineParameters(line: line))
-                }
+            for (index, row) in headerRows.filter(\.isVisible).enumerated() {
+                guard index < statusBarMenu.numberOfItems, let item = statusBarMenu.item(at: index),
+                      !item.isSeparatorItem else { break }
+                patchMenuItem(item, with: row.params)
             }
         }
 
@@ -791,6 +856,17 @@ extension MenubarItem {
         }
     }
 
+    /// Header lines as `updateMenuTitle` lists them in the menu: a single title
+    /// has no row, and neither do `dropdown=false` lines.
+    private static func headerMenuRows(for header: [String]) -> [(level: Int, isVisible: Bool, params: MenuLineParameters)] {
+        guard header.count > 1 else { return [] }
+        return header.map { line in
+            let (level, _, workingLine) = MenuItemNode.parseLine(line)
+            let params = MenuLineParameters(line: workingLine)
+            return (level, params.dropdown, params)
+        }
+    }
+
     /// Count the NSMenuItems in the flat menu that belong to the plugin content.
     /// Includes root-level nodes plus any fold children injected as siblings.
     /// Counts only fold children that are actually inserted into the target menu.
@@ -811,81 +887,107 @@ extension MenubarItem {
         applyUpdatesAndInserts(changes, oldTree: oldTree, newTree: newTree, to: menu, baseIndex: baseIndex)
     }
 
-    /// Compute the actual menu index for a node index, accounting for fold children
-    /// inserted as siblings before this position.
-    private func actualMenuIndex(for nodeIndex: Int, in menu: NSMenu, baseIndex: Int, nodes: [MenuItemNode]) -> Int {
-        var offset = 0
-        for i in 0 ..< nodeIndex {
-            let itemIndex = baseIndex + i + offset
-            guard itemIndex < menu.items.count else { break }
-            let item = menu.items[itemIndex]
-            let key = ObjectIdentifier(item)
-            if let children = foldChildItems[key] {
-                offset += children.count
-            }
-        }
-        return baseIndex + nodeIndex + offset
+    /// Number of rows a node's item takes up in its menu: the item itself plus
+    /// the fold children inserted as siblings after it.
+    private func rowCount(of item: NSMenuItem) -> Int {
+        1 + (foldChildItems[ObjectIdentifier(item)]?.count ?? 0)
     }
 
-    /// Remove items from the menu. Removals arrive in reverse index order from
-    /// diffMenuNodes so that earlier indices are not invalidated.
+    /// Remove items from the menu.
     private func applyRemovals(_ changes: [MenuItemChange], oldTree: [MenuItemNode], to menu: NSMenu, baseIndex: Int) {
-        for change in changes {
-            if case .remove(let oldIndex) = change {
-                let menuIndex = actualMenuIndex(for: oldIndex, in: menu, baseIndex: baseIndex, nodes: oldTree)
-                guard menuIndex < menu.items.count else { continue }
-                let item = menu.items[menuIndex]
+        let removedIndices = Set(changes.compactMap { change -> Int? in
+            if case let .remove(oldIndex) = change { return oldIndex }
+            return nil
+        })
+        guard !removedIndices.isEmpty else { return }
 
-                // Remove fold children first (in reverse to preserve indices)
-                let key = ObjectIdentifier(item)
-                if let children = foldChildItems.removeValue(forKey: key) {
-                    for child in children.reversed() {
-                        if let childIndex = menu.items.firstIndex(of: child) {
-                            // Clean up nested fold state
-                            let childKey = ObjectIdentifier(child)
-                            foldChildItems.removeValue(forKey: childKey)
-                            expandedFoldItems.remove(childKey)
-                            if let childParams = child.representedObject as? MenuLineParameters {
-                                expandedFoldLines.remove(childParams.title)
-                            }
-                            menu.removeItem(at: childIndex)
-                        }
-                    }
-                }
-                expandedFoldItems.remove(key)
-                if let params = item.representedObject as? MenuLineParameters {
-                    expandedFoldLines.remove(params.title)
-                }
-                menu.removeItem(at: menu.index(of: item))
+        // Collect the items before removing any, while node order and menu
+        // order still match.
+        var removedItems: [NSMenuItem] = []
+        var menuIndex = baseIndex
+        for oldIndex in oldTree.indices {
+            guard menuIndex < menu.numberOfItems, let item = menu.item(at: menuIndex) else { break }
+            if removedIndices.contains(oldIndex) {
+                removedItems.append(item)
             }
+            menuIndex += rowCount(of: item)
+        }
+
+        for item in removedItems {
+            // Remove fold children first
+            let key = ObjectIdentifier(item)
+            if let children = foldChildItems.removeValue(forKey: key) {
+                for child in children {
+                    // Clean up nested fold state
+                    let childKey = ObjectIdentifier(child)
+                    foldChildItems.removeValue(forKey: childKey)
+                    expandedFoldItems.remove(childKey)
+                    if let childParams = child.representedObject as? MenuLineParameters {
+                        expandedFoldLines.remove(childParams.title)
+                    }
+                    forgetFoldItems(in: child.submenu, removingTitleKeys: true)
+                    removeItem(child, from: menu)
+                }
+            }
+            expandedFoldItems.remove(key)
+            if let params = item.representedObject as? MenuLineParameters {
+                expandedFoldLines.remove(params.title)
+            }
+            forgetFoldItems(in: item.submenu, removingTitleKeys: true)
+            removeItem(item, from: menu)
+        }
+    }
+
+    private func removeItem(_ item: NSMenuItem, from menu: NSMenu) {
+        let index = menu.index(of: item)
+        guard index != -1 else { return }
+        menu.removeItem(at: index)
+    }
+
+    /// Drop identity-keyed fold state of a discarded submenu. An item created
+    /// later can reuse the address of a released one and would inherit it.
+    /// Folds that leave the content for good surrender their title keys too;
+    /// a rebuild keeps them to restore the expansion.
+    private func forgetFoldItems(in submenu: NSMenu?, removingTitleKeys: Bool) {
+        for item in submenu?.items ?? [] {
+            let key = ObjectIdentifier(item)
+            foldChildItems.removeValue(forKey: key)
+            if expandedFoldItems.remove(key) != nil, removingTitleKeys,
+               let params = item.representedObject as? MenuLineParameters
+            {
+                expandedFoldLines.remove(params.title)
+            }
+            forgetFoldItems(in: item.submenu, removingTitleKeys: removingTitleKeys)
         }
     }
 
     /// Process updates and inserts in forward order after removals are complete.
+    /// The changes cover every new node in order, so one running menu index
+    /// locates each of them.
     private func applyUpdatesAndInserts(_ changes: [MenuItemChange], oldTree: [MenuItemNode], newTree: [MenuItemNode], to menu: NSMenu, baseIndex: Int) {
+        var menuIndex = baseIndex
         for change in changes {
             switch change {
             case .unchanged:
                 break
 
             case .update(let oldIndex, let newIndex):
-                let menuIndex = actualMenuIndex(for: newIndex, in: menu, baseIndex: baseIndex, nodes: newTree)
                 applyUpdate(menu: menu, menuIndex: menuIndex, oldNode: oldTree[oldIndex], newNode: newTree[newIndex])
 
             case .insert(let newIndex):
-                let menuIndex = actualMenuIndex(for: newIndex, in: menu, baseIndex: baseIndex, nodes: newTree)
                 applyInsert(menu: menu, menuIndex: menuIndex, newNode: newTree[newIndex])
 
             case .remove:
-                break // Already handled in applyRemovals
+                continue // Already handled in applyRemovals
             }
+            guard menuIndex < menu.numberOfItems, let item = menu.item(at: menuIndex) else { return }
+            menuIndex += rowCount(of: item)
         }
     }
 
     /// Update a single existing menu item to match a new node.
     private func applyUpdate(menu: NSMenu, menuIndex: Int, oldNode: MenuItemNode, newNode: MenuItemNode) {
-        guard menuIndex < menu.items.count else { return }
-        let existingItem = menu.items[menuIndex]
+        guard menuIndex < menu.numberOfItems, let existingItem = menu.item(at: menuIndex) else { return }
 
         if newNode.isSeparator {
             if !existingItem.isSeparatorItem {
@@ -894,13 +996,13 @@ extension MenubarItem {
             }
         } else if existingItem.isSeparatorItem {
             menu.removeItem(at: menuIndex)
-            if let newItem = buildMenuItem(params: MenuLineParameters(line: newNode.workingLine)) {
+            if let newItem = buildMenuItem(params: newNode.params) {
                 menu.insertItem(newItem, at: menuIndex)
                 buildSubmenuItems(for: newItem, from: newNode, into: menu)
             }
         } else {
-            let oldParams = MenuLineParameters(line: oldNode.workingLine)
-            let newParams = MenuLineParameters(line: newNode.workingLine)
+            let oldParams = oldNode.params
+            let newParams = newNode.params
             if !oldNode.contentEqual(to: newNode) {
                 if let foldView = existingItem.view as? FoldableMenuItemView, newParams.fold {
                     let titleInfo = foldableTitleInfo(with: newParams)
@@ -923,6 +1025,7 @@ extension MenubarItem {
             if oldNode.children != newNode.children || foldModeChanged {
                 if newParams.fold {
                     if foldModeChanged {
+                        forgetFoldItems(in: existingItem.submenu, removingTitleKeys: false)
                         existingItem.submenu = nil
                     }
                     if updateFoldChildren(of: existingItem, from: newNode, oldNode: oldNode, in: menu) {
@@ -949,10 +1052,10 @@ extension MenubarItem {
 
     /// Insert a new menu item for a node that did not exist in the old tree.
     private func applyInsert(menu: NSMenu, menuIndex: Int, newNode: MenuItemNode) {
-        let clampedIndex = min(menuIndex, menu.items.count)
+        let clampedIndex = min(menuIndex, menu.numberOfItems)
         if newNode.isSeparator {
             menu.insertItem(NSMenuItem.separator(), at: clampedIndex)
-        } else if let newItem = buildMenuItem(params: MenuLineParameters(line: newNode.workingLine)) {
+        } else if let newItem = buildMenuItem(params: newNode.params) {
             menu.insertItem(newItem, at: clampedIndex)
             buildSubmenuItems(for: newItem, from: newNode, into: menu)
         }
@@ -1120,9 +1223,8 @@ extension MenubarItem {
             if child.isSeparator {
                 return (child, nil)
             }
-            let params = MenuLineParameters(line: child.workingLine)
-            guard params.dropdown else { return nil }
-            return (child, params)
+            guard child.params.dropdown else { return nil }
+            return (child, child.params)
         }
     }
 
@@ -1237,9 +1339,8 @@ extension MenubarItem {
                     removeFoldChildren(of: child, from: menu)
                 }
                 expandedFoldItems.remove(childKey)
-                if let idx = menu.items.firstIndex(of: child) {
-                    menu.removeItem(at: idx)
-                }
+                forgetFoldItems(in: child.submenu, removingTitleKeys: false)
+                removeItem(child, from: menu)
             }
         }
     }
@@ -1401,41 +1502,53 @@ extension MenubarItem {
         hotKeys.removeAll()
     }
 
+    /// Registering a hotkey is a system-wide operation, so unchanged shortcuts
+    /// keep their registration and only have their action replaced.
     private func syncHotKeys() {
-        removeHotKeys()
+        var shortcuts: [(keyCombo: KeyCombo, action: () -> Void)] = []
 
         if let title = titleLines.first, let kc = MenuLineParameters(line: title).shortcut {
-            addShortcut(shortcut: HotKey(keyCombo: kc)) { [weak self] in
+            shortcuts.append((kc, { [weak self] in
                 self?.hotkeyTrigger = true
                 self?.barItem.button?.performClick(nil)
-            }
+            }))
         }
 
         for item in statusBarMenu.items.prefix(pluginItemCount) {
-            syncHotKeys(for: item)
+            syncHotKeys(for: item, into: &shortcuts)
+        }
+
+        if hotKeys.map(\.keyCombo) == shortcuts.map(\.keyCombo) {
+            zip(hotKeys, shortcuts).forEach { $0.keyUpHandler = $1.action }
+            return
+        }
+
+        removeHotKeys()
+        for shortcut in shortcuts {
+            addShortcut(shortcut: HotKey(keyCombo: shortcut.keyCombo), action: shortcut.action)
         }
     }
 
-    private func syncHotKeys(for item: NSMenuItem) {
+    private func syncHotKeys(for item: NSMenuItem, into shortcuts: inout [(keyCombo: KeyCombo, action: () -> Void)]) {
         if let params = item.representedObject as? MenuLineParameters {
             applyShortcut(for: item, params: params)
 
             if let kc = params.shortcut {
-                addShortcut(shortcut: HotKey(keyCombo: kc)) {
+                shortcuts.append((kc, {
                     guard let action = item.action else { return }
                     NSApp.sendAction(action, to: item.target, from: item)
-                }
+                }))
             }
         } else {
             item.keyEquivalent = ""
             item.keyEquivalentModifierMask = []
         }
 
-        item.submenu?.items.forEach { syncHotKeys(for: $0) }
+        item.submenu?.items.forEach { syncHotKeys(for: $0, into: &shortcuts) }
     }
 
     private func restoreTitleCycleIfNeeded() {
-        guard titleLines.count > 1 else { return }
+        guard titleLines.count > 1, titleCycleCancellable == nil else { return }
         enableTitleCycle()
     }
 
@@ -1478,6 +1591,7 @@ extension MenubarItem {
     /// Recursively update a submenu's children via diffing.
     private func updateSubmenu(of item: NSMenuItem, oldChildren: [MenuItemNode], newChildren: [MenuItemNode]) {
         if newChildren.isEmpty {
+            forgetFoldItems(in: item.submenu, removingTitleKeys: true)
             item.submenu = nil
             return
         }
@@ -1498,7 +1612,7 @@ extension MenubarItem {
     private func buildSubmenuItems(for item: NSMenuItem, from node: MenuItemNode, into menu: NSMenu? = nil) {
         guard !node.children.isEmpty else { return }
 
-        let params = MenuLineParameters(line: node.workingLine)
+        let params = node.params
         if params.fold, let targetMenu = menu ?? item.menu {
             buildFoldChildren(for: item, from: node, into: targetMenu)
         } else {
@@ -1507,7 +1621,7 @@ extension MenubarItem {
             for child in node.children {
                 if child.isSeparator {
                     submenu.addItem(NSMenuItem.separator())
-                } else if let childItem = buildMenuItem(params: MenuLineParameters(line: child.workingLine)) {
+                } else if let childItem = buildMenuItem(params: child.params) {
                     submenu.addItem(childItem)
                     buildSubmenuItems(for: childItem, from: child, into: submenu)
                 }
@@ -1519,7 +1633,7 @@ extension MenubarItem {
     /// and attach a FoldableMenuItemView to the parent item.
     private func buildFoldChildren(for item: NSMenuItem, from node: MenuItemNode, into menu: NSMenu) {
         let key = ObjectIdentifier(item)
-        let params = MenuLineParameters(line: node.workingLine)
+        let params = node.params
         // Check ObjectIdentifier first (incremental), fall back to line-based state (rebuild)
         let isExpanded = expandedFoldItems.contains(key) || expandedFoldLines.contains(params.title)
         if isExpanded {
@@ -1535,7 +1649,9 @@ extension MenubarItem {
             badge: params.badge,
             isFolded: !isExpanded
         )
-        foldView.onToggle = { [weak self] in
+        // The item owns the view, so the closure must not own the item.
+        foldView.onToggle = { [weak self, weak item] in
+            guard let item else { return }
             self?.toggleFoldItem(item)
         }
         item.view = foldView
@@ -1550,7 +1666,7 @@ extension MenubarItem {
             let childItem: NSMenuItem
             if child.isSeparator {
                 childItem = NSMenuItem.separator()
-            } else if let built = buildMenuItem(params: MenuLineParameters(line: child.workingLine)) {
+            } else if let built = buildMenuItem(params: child.params) {
                 childItem = built
             } else {
                 continue
@@ -1604,17 +1720,28 @@ extension MenubarItem {
         }
 
         if let children = foldChildItems[key] {
-            for child in children {
-                child.isHidden = wasExpanded
-            }
-            // When collapsing, also collapse any nested folds
             if wasExpanded {
+                children.forEach { $0.isHidden = true }
+                // When collapsing, also collapse any nested folds
                 collapseNestedFolds(in: children)
+            } else {
+                revealFoldChildren(of: item)
             }
         }
 
         if let menu = item.menu {
             menu.update()
+        }
+    }
+
+    /// Show the direct children of an expanded fold. Children of a nested fold
+    /// appear only when that fold is expanded itself.
+    private func revealFoldChildren(of item: NSMenuItem) {
+        for child in directFoldChildItems(of: item) ?? [] {
+            child.isHidden = false
+            if expandedFoldItems.contains(ObjectIdentifier(child)) {
+                revealFoldChildren(of: child)
+            }
         }
     }
 
@@ -1714,7 +1841,7 @@ extension MenubarItem {
     }
 
     func updateMenuTitle(titleLines: [String]) {
-        setMenuTitle(title: titleLines.first ?? "􀇾")
+        setMenuTitle(title: titleLines.isEmpty ? "􀇾" : currentTitleLine)
         guard titleLines.count > 1 else { return }
 
         for line in titleLines {
@@ -1783,8 +1910,9 @@ extension MenubarItem {
     // \\ -> \
     // \n -> LF
     // \t -> TAB
+    // \e -> ESC when ANSI codes are enabled
     // \c -> c  any char else
-    func unescape(_ str: String) -> String {
+    func unescape(_ str: String, ansi: Bool = false) -> String {
         var newstr = ""
         var backslash = false
         for c in str {
@@ -1796,6 +1924,10 @@ extension MenubarItem {
                 }
                 if c == "t" {
                     newstr += "\t"
+                    continue
+                }
+                if c == "e", ansi {
+                    newstr += "\u{1B}"
                     continue
                 }
             } else {
@@ -1816,7 +1948,7 @@ extension MenubarItem {
         if params.emojize, !params.symbolize {
             title = title.emojify()
         }
-        title = unescape(title)
+        title = unescape(title, ansi: params.ansi)
 
         let fontSize = params.size ?? 0
         let color = params.color ?? NSColor.controlTextColor
@@ -1869,9 +2001,21 @@ extension MenubarItem {
                                           range: NSRange(0 ..< attributedTitle.length))
         }
 
+        // ANSI codes set a font only for bold text
+        var boldRanges: [NSRange] = []
+        if params.ansi {
+            attributedTitle.enumerateAttribute(.font, in: NSRange(0 ..< attributedTitle.length)) { value, range, _ in
+                if value != nil { boldRanges.append(range) }
+            }
+        }
+
         attributedTitle.addAttributes([.font: font, .paragraphStyle: style, .baselineOffset: offset],
 
                                       range: NSRange(0 ..< attributedTitle.length))
+        if !boldRanges.isEmpty {
+            let boldFont = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+            boldRanges.forEach { attributedTitle.addAttribute(.font, value: boldFont, range: $0) }
+        }
         return (attributedTitle, fullTitle)
     }
 
@@ -2059,7 +2203,8 @@ extension MenubarItem {
     }
 
     func dimOnManualRefresh() {
-        guard delegate.prefs.dimOnManualRefresh else { return }
+        // Refreshing an ephemeral plugin does nothing, so no update would follow to clear the dimming.
+        guard delegate.prefs.dimOnManualRefresh, plugin?.type != .Ephemeral else { return }
         barItem.button?.appearsDisabled = true
     }
 
@@ -2219,8 +2364,17 @@ extension MenubarItem: NSWindowDelegate, NSDraggingDestination {
 }
 
 extension MenubarItem: NSPopoverDelegate {
-    func popoverShouldDetach(_: NSPopover) -> Bool {
-        true
+    func popoverShouldDetach(_ popover: NSPopover) -> Bool {
+        popover === webPopover
+    }
+
+    /// Popovers also close without a click elsewhere, for example with Escape.
+    func popoverDidClose(_: Notification) {
+        guard ![aboutPopover, errorPopover, webPopover].contains(where: \.isShown) else { return }
+        stopPopupMonitor()
+        if !keepsWebViewContent, !isWebPopoverVisible {
+            resetWebPopoverContent()
+        }
     }
 
     func popoverDidDetach(_ popover: NSPopover) {

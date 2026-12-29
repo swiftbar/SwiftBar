@@ -6,14 +6,19 @@ extension NSMutableAttributedString {
             return
         }
         let regex = ":[a-z,0-9,.]*:"
-        var resultRanges = [NSRange]()
+        var symbols = [(range: NSRange, image: NSImage)]()
         let currentString = string
         do {
             let regex = try NSRegularExpression(pattern: regex)
             let results = regex.matches(in: currentString,
                                         range: NSRange(currentString.startIndex..., in: currentString))
             for result in results {
-                resultRanges.append(result.range)
+                let imageName = (currentString as NSString).substring(with: result.range)
+                let clearedImageName = getImageName(from: imageName)
+
+                let imageConfig = NSImage.SymbolConfiguration(pointSize: sfsize ?? font.pointSize, weight: .regular)
+                guard let image = NSImage(systemSymbolName: clearedImageName, accessibilityDescription: nil)?.withSymbolConfiguration(imageConfig) else { continue }
+                symbols.append((result.range, image))
             }
 
         } catch {
@@ -21,13 +26,9 @@ extension NSMutableAttributedString {
             return
         }
 
-        var index = resultRanges.count - 1
-        for range in resultRanges.reversed() {
-            let imageName = (currentString as NSString).substring(with: range)
-            let clearedImageName = getImageName(from: imageName)
-
-            let imageConfig = NSImage.SymbolConfiguration(pointSize: sfsize ?? font.pointSize, weight: .regular)
-            guard let image = NSImage(systemSymbolName: clearedImageName, accessibilityDescription: nil)?.withSymbolConfiguration(imageConfig) else { continue }
+        // Colors are assigned to actual symbols only: text between two colons,
+        // as in `12:30:45`, must not use one up.
+        for (index, (range, image)) in symbols.enumerated().reversed() {
             let tintColor: NSColor? = if index >= colors.count {
                 colors.last
             } else {
@@ -39,7 +40,6 @@ extension NSMutableAttributedString {
 
             replaceCharacters(in: range, with: "")
             insert(attrWithAttachment, at: range.lowerBound)
-            index -= 1
         }
     }
 

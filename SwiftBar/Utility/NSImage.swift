@@ -8,7 +8,16 @@ extension NSImage {
         return image
     }
 
+    private static let maximumResizeDimension: CGFloat = 2048
+
+    /// Drawing into an image that rounds to zero pixels raises an exception,
+    /// and an oversized one exhausts memory.
+    static func canResize(toWidth width: CGFloat, height: CGFloat) -> Bool {
+        [width, height].allSatisfy { $0.isFinite && $0 >= 1 && $0 <= maximumResizeDimension }
+    }
+
     func resizedCopy(w: CGFloat, h: CGFloat) -> NSImage {
+        guard Self.canResize(toWidth: w, height: h) else { return self }
         let destSize = NSMakeSize(w, h)
         let newImage = NSImage(size: destSize)
 
