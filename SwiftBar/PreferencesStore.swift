@@ -181,10 +181,10 @@ class PreferencesStore: ObservableObject {
         }
     }
 
-    /// Names of link parameters the user chose to always allow, by plugin ID.
-    var allowedLinkParameters: [PluginID: [String]] {
+    /// Exact values of link parameters the user chose to always allow, by plugin ID and name.
+    var allowedLinkParameters: [PluginID: [String: [String]]] {
         get {
-            PreferencesStore.getValue(key: .AllowedLinkParameters) as? [PluginID: [String]] ?? [:]
+            PreferencesStore.getValue(key: .AllowedLinkParameters) as? [PluginID: [String: [String]]] ?? [:]
         }
         set {
             objectWillChange.send()
