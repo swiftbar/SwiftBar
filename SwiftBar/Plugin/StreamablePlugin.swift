@@ -33,7 +33,7 @@ struct StreamContentParser {
                 changedLeadingBlock = !useTrailingSeparator
             } else {
                 block += line + "\n"
-                block = newestLines(of: block)
+                block = Self.newestLines(of: block, limit: blockLimit)
                 changedLeadingBlock = true
             }
         }
@@ -47,7 +47,7 @@ struct StreamContentParser {
             // Hold possible separator fragments until their line is complete.
             let hasPartialText = !pendingLine.isEmpty && !"~~~".hasPrefix(pendingLine)
             if changedLeadingBlock || hasPartialText {
-                let leadingBlock = newestLines(of: block + (hasPartialText ? pendingLine : ""))
+                let leadingBlock = Self.newestLines(of: block + (hasPartialText ? pendingLine : ""), limit: blockLimit)
                 if leadingBlock != lastLeadingBlock {
                     lastLeadingBlock = leadingBlock
                     completedBlocks.append(leadingBlock)
@@ -59,10 +59,10 @@ struct StreamContentParser {
 
     /// Drops the oldest whole lines beyond the limit, or cuts the last line if it is too long on
     /// its own. Trims well below the limit, so that a long block is not moved again for every line.
-    private func newestLines(of text: String) -> String {
-        guard text.utf8.count > blockLimit else { return text }
+    fileprivate static func newestLines(of text: String, limit: Int) -> String {
+        guard text.utf8.count > limit else { return text }
         var tail = Data()
-        tail.appendKeepingTail(Data(text.utf8), limit: blockLimit * 3 / 4)
+        tail.appendKeepingTail(Data(text.utf8), limit: limit * 3 / 4)
         if let newline = tail.firstIndex(of: UInt8(ascii: "\n")), newline + 1 < tail.endIndex {
             tail.removeSubrange(...newline)
         }
@@ -70,7 +70,39 @@ struct StreamContentParser {
     }
 }
 
+/// Output on its way to the main thread. A plugin can print faster than the menu
+/// updates: chunks that wait are joined, and the oldest lines dropped beyond the limit.
+final class PendingStreamOutput {
+    private let lock = NSLock()
+    private let limit: Int
+    private var text = ""
+    private var isScheduled = false
+
+    init(limit: Int = 1024 * 1024) {
+        self.limit = limit
+    }
+
+    /// Returns true if the caller has to schedule a `take()`.
+    func append(_ chunk: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        text += chunk
+        text = StreamContentParser.newestLines(of: text, limit: limit)
+        defer { isScheduled = true }
+        return !isScheduled
+    }
+
+    func take() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        defer { text = "" }
+        isScheduled = false
+        return text
+    }
+}
+
 private final class StreamInvocation {
+    let pendingOutput = PendingStreamOutput()
     let process = Process()
     let run = ScriptRun()
     let stdin = Pipe()
@@ -212,9 +244,10 @@ class StreamablePlugin: Plugin {
                                                    try invocation.run.launch(process)
                                                }
                                            }, onOutputUpdate: { chunk in
+                                               guard let chunk, invocation.pendingOutput.append(chunk) else { return }
                                                DispatchQueue.main.async { [weak self] in
-                                                   guard let self, self.currentInvocation === invocation,
-                                                         let chunk else { return }
+                                                   guard let self, self.currentInvocation === invocation else { return }
+                                                   let chunk = invocation.pendingOutput.take()
                                                    if debugOutput {
                                                        os_log("Streaming %{public}@: %{public}@", log: Log.plugin, name, chunk)
                                                    }

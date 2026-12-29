@@ -4,6 +4,18 @@ import Testing
 @testable import SwiftBar
 
 struct StreamContentParserLimitTests {
+    @Test func outputWaitingForTheMainThreadIsJoinedAndBounded() throws {
+        let pending = PendingStreamOutput(limit: 1000)
+        // Only the first chunk needs a main thread block, no matter how many follow.
+        #expect((0 ..< 5000).map { pending.append("line \($0)\n") } == [true] + Array(repeating: false, count: 4999))
+        let text = pending.take()
+        #expect(text.utf8.count <= 1000 && text.hasSuffix("line 4998\nline 4999\n"))
+        #expect(text.hasPrefix("line "))
+        #expect(pending.take().isEmpty)
+        #expect(pending.append("a") && !pending.append("b"))
+        #expect(pending.take() == "ab")
+    }
+
     @Test func blockWithoutSeparatorKeepsTheNewestWholeLines() throws {
         for trailing in [false, true] {
             var parser = StreamContentParser(useTrailingSeparator: trailing, blockLimit: 1000)

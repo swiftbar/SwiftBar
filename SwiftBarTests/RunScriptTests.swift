@@ -274,6 +274,24 @@ struct StreamableLifecycleTests {
         return condition()
     }
 
+    @Test func outputDuringABusyMainThreadIsJoined() async throws {
+        let url = try makeScript("i=0; while [ $i -lt 2000 ]; do i=$((i+1)); printf '%s\\n~~~\\n' $i; done; : > \"$0.done\"; sleep 60")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let plugin = try #require(StreamablePlugin(fileURL: url, createSupportDirectories: false))
+        defer { plugin.terminate() }
+        var updates = 0
+        let cancellable = plugin.contentUpdatePublisher.sink { _ in updates += 1 }
+        defer { cancellable.cancel() }
+
+        // The launch needs the main thread, so wait for the first output before blocking it.
+        #expect(try await waitUntil { updates > 0 })
+        let updatesBefore = updates
+        let deadline = Date().addingTimeInterval(10)
+        while !FileManager.default.fileExists(atPath: url.path + ".done"), Date() < deadline { usleep(10000) }
+        #expect(try await waitUntil { plugin.content == "2000\n" })
+        #expect(updates - updatesBefore <= 3)
+    }
+
     @Test func shortcutHandlersAcceptBackgroundCallsForStreamingPlugins() async throws {
         let url = try makeScript("printf 'ready\\n~~~\\n'; while IFS= read -r line; do :; done")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
