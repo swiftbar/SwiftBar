@@ -786,7 +786,7 @@ class PluginManager: ObservableObject {
             }
 
             if !isDirectory.boolValue {
-                try runScript(to: "chmod", args: ["+x", "\(targetURL.path.escaped())"])
+                try runScript(to: "chmod", args: ["+x", targetURL.path])
             }
 
             completionHandler?(.success(true))

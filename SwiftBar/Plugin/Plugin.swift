@@ -193,7 +193,7 @@ extension Plugin {
 
     func makeScriptExecutable(file: String) {
         guard prefs.makePluginExecutable else { return }
-        _ = try? runScript(to: "chmod", args: ["+x", "\(file.escaped())"])
+        _ = try? runScript(to: "chmod", args: ["+x", file])
     }
 
     func refreshPluginMetadata() {

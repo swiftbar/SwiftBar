@@ -74,8 +74,13 @@ func getEnvExportString(env: [String: String]) -> String {
     return "export \(dict.map { "\($0.key)=\($0.value.quoteIfNeeded())" }.joined(separator: " "))"
 }
 
+/// Quotes an existing file for the shell. Anything else can be a menu item's `bash=` value such as `~/run.sh`, which the shell has to expand.
+private func shellCommand(for script: String) -> String {
+    FileManager.default.fileExists(atPath: script) ? script.quoteIfNeeded() : script.escaped()
+}
+
 func buildTerminalCommand(script: String, args: [String] = [], env: [String: String] = [:]) -> String {
-    let command = ([script.escaped()] + args.map { $0.quoteIfNeeded() }).joined(separator: " ")
+    let command = ([shellCommand(for: script)] + args.map { $0.quoteIfNeeded() }).joined(separator: " ")
     return "\(getEnvExportString(env: env)); \(command)"
 }
 
@@ -138,7 +143,7 @@ private extension Process {
             executableURL = URL(fileURLWithPath: shell.path)
             // When executing in a shell, we need to properly escape arguments to handle special characters
             let escapedArgs = args.map { $0.quoteIfNeeded() }
-            arguments = ["-c", "\(script.escaped()) \(escapedArgs.joined(separator: " "))"]
+            arguments = ["-c", "\(shellCommand(for: script)) \(escapedArgs.joined(separator: " "))"]
             if shell.path.hasSuffix("bash") || shell.path.hasSuffix("zsh") {
                 arguments?.insert("-l", at: 1)
             }

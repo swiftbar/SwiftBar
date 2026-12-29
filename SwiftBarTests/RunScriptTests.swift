@@ -83,6 +83,38 @@ struct RunScriptTests {
             }
         }
     }
+
+    @Test(arguments: ["Ben's Plugins", "Ben's", "scripts(work)", "R&D", "My Plugins", "plain"])
+    func pluginPathIsQuotedForTheShell(folder: String) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = root.appendingPathComponent(folder)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = directory.appendingPathComponent("plugin.1m.sh")
+        try "#!/bin/sh\necho \"ran with $1\"\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let output = try runScript(to: script.path, args: ["it's"])
+        #expect(output.out.contains("ran with it's"))
+
+        let terminalCommand = buildTerminalCommand(script: script.path, args: ["it's"])
+        for shell in ["/bin/bash", "/bin/zsh", "/bin/sh"] {
+            let output = try runScript(to: shell, args: ["-c", terminalCommand], runInBash: false)
+            #expect(output.out == "ran with it's\n")
+        }
+    }
+
+    @Test(arguments: [
+        ("~/run.sh", "~/run.sh"),
+        ("$HOME/run.sh", "$HOME/run.sh"),
+        ("echo", "echo"),
+        ("/missing/R\\&D/run.sh", "/missing/R\\&D/run.sh"),
+        ("/missing/my scripts/run.sh", "'/missing/my scripts/run.sh'"),
+    ])
+    func menuItemCommandKeepsItsShellSyntax(command: String, expected: String) {
+        #expect(buildTerminalCommand(script: command).hasSuffix("; \(expected)"))
+    }
+
     @Test func utf8ChunkDecoder_reassemblesScalarsSplitAtEveryByte() {
         let expected = "A¢●🌍Z"
         let bytes = Array(expected.utf8)
@@ -561,5 +593,39 @@ struct RegularPluginLifecycleTests {
         try await Task.sleep(for: .milliseconds(80))
         #expect(runs().count == completedRuns)
         #expect(plugin.content == "ready\n")
+    }
+
+    @Test(arguments: ["regular", "packaged", "streamable"])
+    func pluginInFolderWithApostropheIsMadeExecutableAndRuns(kind: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = root.appendingPathComponent(kind == "packaged" ? "Ben's Plugins/test.swiftbar" : "Ben's Plugins")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = directory.appendingPathComponent("plugin.1h.sh")
+        let type = kind == "streamable" ? "Streamable" : "Executable"
+        try "#!/bin/sh\n# <swiftbar.type>\(type)</swiftbar.type>\necho ready\nsleep 0.2\n"
+            .write(to: script, atomically: true, encoding: .utf8)
+
+        let plugin: any Plugin = switch kind {
+        case "packaged": try #require(PackagedPlugin(packageDirectory: directory, createSupportDirectories: false))
+        case "streamable": try #require(StreamablePlugin(fileURL: script, createSupportDirectories: false))
+        default: ExecutablePlugin(fileURL: script, createSupportDirectories: false)
+        }
+        defer { plugin.terminate() }
+        #expect(FileManager.default.isExecutableFile(atPath: script.path))
+        try await waitForPluginCondition { plugin.content == "ready\n" }
+    }
+
+    @Test func importIntoFolderWithApostropheMakesPluginExecutable() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = root.appendingPathComponent("Ben's Plugins")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("plugin.1h.sh")
+        try "#!/bin/sh\necho ready\n".write(to: source, atomically: true, encoding: .utf8)
+
+        TestDirectoryPluginManager(pluginDirectoryURL: directory).importPlugin(from: source)
+
+        #expect(FileManager.default.isExecutableFile(atPath: directory.appendingPathComponent("plugin.1h.sh").path))
     }
 }
