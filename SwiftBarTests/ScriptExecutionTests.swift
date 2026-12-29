@@ -117,10 +117,22 @@ struct ShellQuotingTests {
     private static let hostileValues = [
         "a\\'; echo INJECTED; echo '", "x\\", "\\\\", "\\", "'foo\\'", "'foo'", "'O'\\''Reilly'", "'", "''", "", "a\\ b", "tab\there",
         "$HOME `id` $(id)", "a!b !! !$", ";", "&&", "|", ">", "*", "~", "#x", "%self", "{a,b}", "\"q\"", "é ● 🌍",
-    ]
+        "a'\u{301}; echo INJECTED; echo '\u{301}", "a \u{301};b", "'foo'\u{301}; echo INJECTED; echo '\u{301}'",
+    ] + combinedCharacters
+    /// Characters that quoting has to recognize even when they are the start of a longer grapheme.
+    private static let combinedCharacters = ["'", "\\", "!", "\""].flatMap { character in
+        ["\u{301}", "\u{200D}", "\u{FE0F}"].map { "a\(character)\($0)b" }
+    }
+    private static let multilineValues = ["a\nb", "a\r\nb", "\n", "a\\\nb", "'a\n'; echo INJECTED\necho '", "a!\n\nb"]
     private static let shells = ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/tcsh", "/bin/csh", "/bin/dash", "/bin/ksh",
                                  "/opt/homebrew/bin/fish", "/usr/local/bin/fish"]
         .filter { FileManager.default.isExecutableFile(atPath: $0) }
+
+    /// Compared as bytes, so that a mismatch cannot hide in equal looking strings.
+    /// Process hands arguments over decomposed, which is not what these tests are about.
+    private func bytes(_ values: [String]) -> [[UInt8]] {
+        values.map { Array($0.decomposedStringWithCanonicalMapping.utf8) }
+    }
 
     private func run(_ command: String, in shell: String) throws -> [String] {
         let options = shell.hasSuffix("csh") ? ["-f"] : shell.hasSuffix("fish") ? ["--no-config"] : []
@@ -130,25 +142,33 @@ struct ShellQuotingTests {
 
     @Test(arguments: shells) func quotedValuesSurviveEveryShell(shell: String) throws {
         let values = Self.hostileValues
-        #expect(try run("/usr/bin/printf '%s\\001' " + values.map { $0.shellQuoted() }.joined(separator: " "), in: shell) == values)
+        #expect(try bytes(run("/usr/bin/printf '%s\\001' " + values.map { $0.shellQuoted() }.joined(separator: " "), in: shell)) == bytes(values))
         // Quoting twice must not change what a quoted word stands for.
-        for value in values { #expect(value.shellQuoted().quoteIfNeeded() == value.shellQuoted()) }
+        for value in values { #expect(bytes([value.shellQuoted().quoteIfNeeded()]) == bytes([value.shellQuoted()])) }
         #expect(try run("/usr/bin/printf '%s\\001' " + ["'foo\\'", "'it'\\''s'"].map { $0.quoteIfNeeded() }.joined(separator: " "), in: shell)
             == ["foo\\", "it's"])
     }
 
     @Test(arguments: shells) func terminalCommandsPassValuesLiterally(shell: String) throws {
+        let values = Self.hostileValues + Self.multilineValues
         let directory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let script = try makeTestScript("back\\slash's.sh", in: directory, """
+        let script = try makeTestScript("back\\slash's\nline '\u{301}.sh", in: directory, """
         printf '%s\\001' "$@"
-        i=0; while [ $i -lt \(Self.hostileValues.count) ]; do eval "printf '%s\\\\001' \\"\\$V_$i\\""; i=$((i + 1)); done
+        i=0; while [ $i -lt \(values.count) ]; do eval "printf '%s\\\\001' \\"\\$V_$i\\""; i=$((i + 1)); done
         """)
-        let environment = Dictionary(uniqueKeysWithValues: Self.hostileValues.enumerated().map { ("V_\($0)", $1) })
-        let command = buildTerminalCommand(script: script.path, args: Self.hostileValues, env: environment, literalArguments: true, loginShell: shell)
-        #expect(try run(command, in: shell) == Self.hostileValues + Self.hostileValues)
-        #expect(try runScript(to: script.path, args: Self.hostileValues, env: environment, literalArguments: true).out
-            .components(separatedBy: "\u{1}").dropLast() == (Self.hostileValues + Self.hostileValues)[...])
+        let environment = Dictionary(uniqueKeysWithValues: values.enumerated().map { ("V_\($0)", $1) })
+        let command = buildTerminalCommand(script: script.path, args: values, env: environment, literalArguments: true, loginShell: shell)
+        #expect(try bytes(run(command, in: shell)) == bytes(values + values))
+        let background = try runScript(to: script.path, args: values, env: environment, literalArguments: true).out
+        #expect(bytes(background.components(separatedBy: "\u{1}").dropLast()) == bytes(values + values))
+    }
+
+    @Test func appleScriptStringsKeepTheirValue() throws {
+        for value in Self.hostileValues + Self.multilineValues {
+            let output = try runScript(to: "/usr/bin/osascript", args: ["-e", "return \"\(value.appleScriptEscaped())\""], runInBash: false).out
+            #expect(bytes([output]) == bytes([value + "\n"]))
+        }
     }
 
     @Test func invalidVariableNamesDoNotReachTheShell() {

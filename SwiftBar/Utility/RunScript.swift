@@ -55,6 +55,21 @@ struct UTF8ChunkDecoder {
     }
 }
 
+private func isCsh(_ loginShell: String) -> Bool {
+    loginShell.lowercased().contains("csh")
+}
+
+/// csh ends a command at a newline even inside single quotes, unless a backslash precedes it.
+private func continuingLines(_ command: String, in loginShell: String) -> String {
+    guard isCsh(loginShell) else { return command }
+    var continued = String.UnicodeScalarView()
+    for scalar in command.unicodeScalars {
+        if scalar == "\n" { continued.append("\\") }
+        continued.append(scalar)
+    }
+    return String(continued)
+}
+
 func getEnvExportString(env: [String: String], loginShell: String = sharedEnv.userLoginShell) -> String {
     // Names are written into the command unquoted, so anything that is not a
     // plain identifier would be executed as shell text.
@@ -63,9 +78,9 @@ func getEnvExportString(env: [String: String], loginShell: String = sharedEnv.us
     let shell = loginShell.lowercased()
 
     // Check for tcsh/csh
-    if shell.contains("tcsh") || shell.contains("csh") {
+    if isCsh(shell) {
         // tcsh/csh uses: setenv VAR value
-        return dict.map { "setenv \($0.key) \($0.value.shellQuoted())" }.joined(separator: "; ")
+        return continuingLines(dict.map { "setenv \($0.key) \($0.value.shellQuoted())" }.joined(separator: "; "), in: shell)
     }
 
     // Check for fish
@@ -84,7 +99,7 @@ func buildTerminalCommand(script: String, args: [String] = [], env: [String: Str
                           loginShell: String = sharedEnv.userLoginShell) -> String
 {
     let command = ([script.shellCommandWord()] + args.map { literalArguments ? $0.shellQuoted() : $0.quoteIfNeeded() }).joined(separator: " ")
-    return "\(getEnvExportString(env: env, loginShell: loginShell)); \(command)"
+    return "\(getEnvExportString(env: env, loginShell: loginShell)); \(continuingLines(command, in: loginShell))"
 }
 
 /// Launches a script and returns its stdout/stderr output.
@@ -271,7 +286,7 @@ private extension Process {
             executableURL = URL(fileURLWithPath: shell.path)
             // When executing in a shell, we need to properly escape arguments to handle special characters
             let escapedArgs = args.map { literalArguments ? $0.shellQuoted() : $0.quoteIfNeeded() }
-            arguments = ["-c", "\(script.shellCommandWord()) \(escapedArgs.joined(separator: " "))"]
+            arguments = ["-c", continuingLines("\(script.shellCommandWord()) \(escapedArgs.joined(separator: " "))", in: shell.path)]
             if shell.path.hasSuffix("bash") || shell.path.hasSuffix("zsh") {
                 arguments?.insert("-l", at: 1)
             }

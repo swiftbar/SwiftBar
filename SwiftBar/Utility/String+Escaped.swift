@@ -2,7 +2,7 @@ import Foundation
 
 extension String {
     func escaped() -> Self {
-        guard contains(" ") else { return self }
+        guard unicodeScalars.contains(" ") else { return self }
         return shellQuoted()
     }
 
@@ -10,17 +10,28 @@ extension String {
     ///
     /// Backslashes are written outside the quotes because fish treats them as escapes
     /// inside, and `!` because csh expands its history there.
+    ///
+    /// Works on scalars: a quote followed by a combining mark is a single `Character`,
+    /// but still ends the quoted text for a shell.
     func shellQuoted() -> String {
-        let quoted = map { character in
-            "'\\!".contains(character) ? "'\\\(character)'" : String(character)
-        }.joined()
-        return "'\(quoted)'"
+        var quoted = "'"
+        for scalar in unicodeScalars {
+            switch scalar {
+            case "'", "\\", "!":
+                quoted += "'\\"
+                quoted.unicodeScalars.append(scalar)
+                quoted += "'"
+            default:
+                quoted.unicodeScalars.append(scalar)
+            }
+        }
+        return quoted + "'"
     }
 
     /// The command position of a generated shell line. The path of an existing file
     /// is taken literally; anything else, such as `$HOME/bin/tool`, is left to the shell.
     func shellCommandWord() -> String {
-        guard hasPrefix("/"), FileManager.default.fileExists(atPath: self) else { return escaped() }
+        guard unicodeScalars.first == "/", FileManager.default.fileExists(atPath: self) else { return escaped() }
         return needsShellQuoting ? shellQuoted() : self
     }
 
@@ -30,8 +41,13 @@ extension String {
     }
 
     func appleScriptEscaped() -> String {
-        replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        // Scalars, because a quote followed by a combining mark is a different Character.
+        var escaped = String.UnicodeScalarView()
+        for scalar in unicodeScalars {
+            if scalar == "\\" || scalar == "\"" { escaped.append("\\") }
+            escaped.append(scalar)
+        }
+        return String(escaped)
     }
 }
 
@@ -68,24 +84,29 @@ extension String {
     /// The text a complete single-quoted shell word stands for, or nil if the string is not one.
     /// Between quoted parts only the escapes written by `shellQuoted()` are accepted.
     private var singleQuotedContent: String? {
-        guard count >= 2, hasPrefix("'"), hasSuffix("'") else { return nil }
+        let scalars = Array(unicodeScalars)
+        guard scalars.count >= 2, scalars.first == "'", scalars.last == "'" else { return nil }
 
-        var content = ""
-        var rest = dropFirst()
-        while let quote = rest.firstIndex(of: "'") {
-            content += rest[..<quote]
-            rest = rest[quote...]
-            if rest.count == 1 { return content }
-
-            guard let escaped = ["'", "\\", "!"].first(where: { rest.hasPrefix("'\\\($0)'") }) else { return nil }
-            content += escaped
-            rest = rest.dropFirst(4)
+        var content = String.UnicodeScalarView()
+        var index = 1
+        while index < scalars.count - 1 {
+            guard scalars[index] == "'" else {
+                content.append(scalars[index])
+                index += 1
+                continue
+            }
+            // A quote may only leave the quoted text for one escaped scalar: '\''
+            guard index + 4 < scalars.count, scalars[index + 1] == "\\",
+                  ["'", "\\", "!"].contains(scalars[index + 2]), scalars[index + 3] == "'"
+            else { return nil }
+            content.append(scalars[index + 2])
+            index += 4
         }
-        return nil
+        return String(content)
     }
 
     var needsShellQuoting: Bool {
-        let specialCharacters = " \t\n\"'`$\\|&;()<>[]*?{}!^~#%"
+        let specialCharacters = " \t\r\n\"'`$\\|&;()<>[]*?{}!^~#%"
         let shellOperators = ["&&", "||", ";", "|", "<", ">"]
 
         // Check if the string is exactly a logical operator
@@ -93,7 +114,7 @@ extension String {
             return false
         }
 
-        return rangeOfCharacter(from: CharacterSet(charactersIn: specialCharacters)) != nil
+        return unicodeScalars.contains(where: specialCharacters.unicodeScalars.contains)
     }
 
     /// Quotes an argument written by a plugin author, who may have quoted it for the shell already.
