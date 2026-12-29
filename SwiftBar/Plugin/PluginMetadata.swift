@@ -59,12 +59,13 @@ enum PluginMetadataOption: String, CaseIterable {
     case useTrailingStreamSeparator
     case alwaysVisible
     case timeout
+    case refreshParams
 
     var optionType: [PluginMetadataType] {
         switch self {
         case .title, .version, .author, .github, .desc, .about, .image, .dependencies:
             [.bitbar, .xbar]
-        case .runInBash, .environment, .schedule, .type, .hideAbout, .hideRunInTerminal, .hideLastUpdated, .hideDisablePlugin, .hideSwiftBar, .refreshOnOpen, .collapseOnClose, .persistentWebView, .useTrailingStreamSeparator, .alwaysVisible, .timeout:
+        case .runInBash, .environment, .schedule, .type, .hideAbout, .hideRunInTerminal, .hideLastUpdated, .hideDisablePlugin, .hideSwiftBar, .refreshOnOpen, .collapseOnClose, .persistentWebView, .useTrailingStreamSeparator, .alwaysVisible, .timeout, .refreshParams:
             [.swiftbar]
         case .droptypes:
             [.xbar, .swiftbar]
@@ -98,6 +99,8 @@ class PluginMetadata: ObservableObject {
     @Published var alwaysVisible: Bool
     /// Seconds a single run may take, or nil when it may take as long as it needs.
     @Published var timeout: TimeInterval?
+    /// Parameters of refreshplugin links the plugin accepts.
+    @Published var refreshParams: [String]
     @Published var variables: [PluginVariable]
 
     var isEmpty: Bool {
@@ -117,7 +120,7 @@ class PluginMetadata: ObservableObject {
         return CronSchedule.expressions(in: schedule).compactMap { CronSchedule($0)?.next(after: now) }.min()
     }
 
-    init(name: String = "", version: String = "", author: String = "", github: String = "", desc: String = "", previewImageURL: URL? = nil, dependencies: [String] = [], aboutURL: URL? = nil, dropTypes: [String] = [], schedule: String = "", type: PluginType = .Executable, hideAbout: Bool = false, hideRunInTerminal: Bool = false, hideLastUpdated: Bool = false, hideDisablePlugin: Bool = false, hideSwiftBar: Bool = false, environment: [String: String] = [:], runInBash: Bool = true, refreshOnOpen: Bool = false, collapseOnClose: Bool = false, persistentWebView: Bool = false, useTrailingStreamSeparator: Bool = false, alwaysVisible: Bool = false, timeout: TimeInterval? = nil, variables: [PluginVariable] = []) {
+    init(name: String = "", version: String = "", author: String = "", github: String = "", desc: String = "", previewImageURL: URL? = nil, dependencies: [String] = [], aboutURL: URL? = nil, dropTypes: [String] = [], schedule: String = "", type: PluginType = .Executable, hideAbout: Bool = false, hideRunInTerminal: Bool = false, hideLastUpdated: Bool = false, hideDisablePlugin: Bool = false, hideSwiftBar: Bool = false, environment: [String: String] = [:], runInBash: Bool = true, refreshOnOpen: Bool = false, collapseOnClose: Bool = false, persistentWebView: Bool = false, useTrailingStreamSeparator: Bool = false, alwaysVisible: Bool = false, timeout: TimeInterval? = nil, refreshParams: [String] = [], variables: [PluginVariable] = []) {
         self.name = name
         self.version = version
         self.author = author
@@ -142,6 +145,7 @@ class PluginMetadata: ObservableObject {
         self.useTrailingStreamSeparator = useTrailingStreamSeparator
         self.alwaysVisible = alwaysVisible
         self.timeout = timeout
+        self.refreshParams = refreshParams
         self.variables = variables
     }
 
@@ -351,6 +355,7 @@ class PluginMetadata: ObservableObject {
                               useTrailingStreamSeparator: getTagValue(tag: .useTrailingStreamSeparator) == "true" ? true : false,
                               alwaysVisible: getTagValue(tag: .alwaysVisible) == "true",
                               timeout: timeout,
+                              refreshParams: getList(tag: .refreshParams),
                               variables: variables)
     }
 
@@ -437,6 +442,8 @@ class PluginMetadata: ObservableObject {
                 value = alwaysVisible ? "true" : ""
             case .timeout:
                 value = timeout.map { String(format: "%g", $0) } ?? ""
+            case .refreshParams:
+                value = refreshParams.joined(separator: ",")
             }
             guard !value.isEmpty else { continue }
             let tag = option

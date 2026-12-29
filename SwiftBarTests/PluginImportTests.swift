@@ -92,18 +92,44 @@ struct PluginImportTests {
         #expect(leftovers.isEmpty)
     }
 
-    @Test(arguments: [("https://example.com/a.sh", "http://example.com/a.sh", false),
-                      ("https://example.com/a.sh", "https://cdn.example.com/a.sh", true),
-                      ("http://example.com/a.sh", "http://cdn.example.com/a.sh", true)])
-    func secureDownloadsAreNotRedirectedToPlainHTTP(from: String, to: String, allowed: Bool) throws {
-        let source = try #require(URL(string: from))
-        let task = URLSession.shared.downloadTask(with: source)
-        defer { task.cancel() }
-        let response = try #require(HTTPURLResponse(url: source, statusCode: 302, httpVersion: nil, headerFields: nil))
-        var redirected: URLRequest?
-        PluginDownloadRedirectPolicy().urlSession(.shared, task: task, willPerformHTTPRedirection: response,
-                                                  newRequest: URLRequest(url: try #require(URL(string: to)))) { redirected = $0 }
-        #expect((redirected != nil) == allowed)
+    /// Trusts the self-signed certificate of the test server.
+    private final class TrustingDelegate: NSObject, URLSessionDelegate {
+        func urlSession(_: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            guard let trust = challenge.protectionSpace.serverTrust else { return completionHandler(.performDefaultHandling, nil) }
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        }
+    }
+
+    @available(macOS 15.0, *)
+    @Test func secureDownloadsAreNotRedirectedToPlainHTTP() async throws {
+        let temporary = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let session = URLSession(configuration: .ephemeral, delegate: TrustingDelegate(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let file = LoopbackHTTPServer.Response(headers: ["Content-Type": "text/plain"], body: script)
+        let plain = try LoopbackHTTPServer { _ in file }
+        let secure = try LoopbackHTTPServer(identity: LoopbackHTTPServer.makeIdentity()) { _ in file }
+        secure.setHandler { path in
+            switch path {
+            case "/to-http.sh": .init(status: 302, headers: ["Location": plain.baseURL.appendingPathComponent("a.sh").absoluteString])
+            case "/to-https.sh": .init(status: 302, headers: ["Location": "/a.sh"])
+            default: file
+            }
+        }
+        func download(_ url: URL) async -> Result<URL, PluginManager.ImportPluginError> {
+            await withCheckedContinuation { continuation in
+                downloadPluginFile(from: url, session: session, temporaryDirectory: temporary) { continuation.resume(returning: $0) }
+            }
+        }
+
+        let downgraded = await download(secure.baseURL.appendingPathComponent("to-http.sh"))
+        #expect(throws: PluginManager.ImportPluginError.badResponse) { _ = try downgraded.get() }
+        #expect(plain.requestedPaths.isEmpty)
+        let secured = try await download(secure.baseURL.appendingPathComponent("to-https.sh")).get()
+        #expect(try Data(contentsOf: secured) == script)
+        plain.setHandler { $0 == "/start.sh" ? .init(status: 302, headers: ["Location": "/a.sh"]) : file }
+        let unsecured = try await download(plain.baseURL.appendingPathComponent("start.sh")).get()
+        #expect(try Data(contentsOf: unsecured) == script)
     }
 }
 
@@ -143,6 +169,24 @@ struct PluginRepositoryTests {
         date += Agent.cacheLifetime + 1
         #expect(try await value([String].self, from: request, agent: agent) == ["two"])
         #expect(server.requestedPaths.count == 2)
+    }
+
+    @Test func expiredDataIsUsedWhenTheNetworkFails() async throws {
+        var server: LoopbackHTTPServer? = try LoopbackHTTPServer { _ in .init(body: Data(#"["old"]"#.utf8)) }
+        let url = try #require(server?.baseURL.appendingPathComponent("a.json"))
+        let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad)
+        var date = Date()
+        let agent = Agent(cache: makeCache(), now: { date })
+        _ = try await value([String].self, from: request, agent: agent)
+        date += Agent.cacheLifetime * 30
+
+        server?.setHandler { _ in .init(status: 503) }
+        #expect(try await value([String].self, from: request, agent: agent) == ["old"])
+        server = nil // refuses connections
+        #expect(try await value([String].self, from: request, agent: agent) == ["old"])
+        await #expect(throws: (any Error).self) { _ = try await value([Int].self, from: request, agent: agent) }
+        let reload = URLRequest(url: url, cachePolicy: .reloadIgnoringCacheData)
+        await #expect(throws: (any Error).self) { _ = try await value([String].self, from: reload, agent: agent) }
     }
 
     @Test func undecodableCacheFallsBackToTheNetwork() async throws {

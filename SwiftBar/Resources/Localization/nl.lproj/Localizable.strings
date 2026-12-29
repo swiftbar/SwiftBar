@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "Shell-applicatie";
 "PF_HIDE_SWIFTBAR_ICON" = "Verberg SwiftBar-icoon";
 "PF_STEALTH_MODE" = "Hide SwiftBar in the menu bar";
+"PF_LINK_PERMISSIONS" = "Links";
+"PF_RESET_LINK_PERMISSIONS" = "Herstel toegestane opdrachten en waarden";
 "PF_CHECK_FOR_UPDATE" = "Updates";
 "PF_CHECK_FOR_UPDATES" = "Controleer op updates…";
 "PR_INCLUDE_BETA_UPDATES" = "Pre-releaseversies Opnemen";
@@ -115,6 +117,10 @@
 "APP_LINK_COMMAND_INFO" = "Deze opdracht komt uit een link, niet uit een geïnstalleerde plug-in. Voer deze alleen uit als je de herkomst van de link vertrouwt.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Voer één keer uit";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Sta altijd toe";
+"APP_LINK_PARAMETERS_TITLE" = "Deze waarden aan de plug-in doorgeven?";
+"APP_LINK_PARAMETERS_INFO" = "Een link wil ‘%@’ vernieuwen met deze waarden. Een plug-in kan een waarde als opdracht uitvoeren. Sta dit alleen toe als je de herkomst van de link vertrouwt.";
+"APP_LINK_ALLOW_ONCE" = "Sta één keer toe";
+"APP_LINK_DETAILS_LENGTH" = "De tekst is %d tekens lang. Scrol om alles te lezen.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Map voor plug-ins niet gevonden";
 "APP_PLUGIN_FOLDER_MISSING_INFO" = "‘%@’ is niet beschikbaar. De map staat mogelijk op een schijf die niet is aangesloten. SwiftBar laadt de plug-ins zodra de map terug is.";
 "APP_CHOOSE_ANOTHER_FOLDER" = "Kies een andere…";

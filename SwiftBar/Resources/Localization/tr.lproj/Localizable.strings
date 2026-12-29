@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "Terminal";
 "PF_HIDE_SWIFTBAR_ICON" = "SwiftBar Simgesini Gizle";
 "PF_STEALTH_MODE" = "SwiftBar’ı menü çubuğunda gizle";
+"PF_LINK_PERMISSIONS" = "Bağlantılar";
+"PF_RESET_LINK_PERMISSIONS" = "İzin Verilen Komutları ve Değerleri Sıfırla";
 "PF_CHECK_FOR_UPDATE" = "Güncelleme";
 "PF_CHECK_FOR_UPDATES" = "Güncellemeleri Denetle";
 "PR_INCLUDE_BETA_UPDATES" = "Yayın Öncesi Sürümleri Dahil Et";
@@ -115,6 +117,10 @@
 "APP_LINK_COMMAND_INFO" = "Bu komut yüklü bir eklentiden değil, bir bağlantıdan geldi. Yalnızca bağlantının kaynağına güveniyorsanız çalıştırın.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Bir Kez Çalıştır";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Her Zaman İzin Ver";
+"APP_LINK_PARAMETERS_TITLE" = "Bu değerler eklentiye iletilsin mi?";
+"APP_LINK_PARAMETERS_INFO" = "Bir bağlantı “%@” eklentisini bu değerlerle yenilemek istiyor. Eklenti, bir değeri komut olarak çalıştırabilir. Yalnızca bağlantının kaynağına güveniyorsanız izin verin.";
+"APP_LINK_ALLOW_ONCE" = "Bir Kez İzin Ver";
+"APP_LINK_DETAILS_LENGTH" = "Metin %d karakter uzunluğunda. Tamamını okumak için kaydırın.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Eklenti klasörü bulunamadı";
 "APP_PLUGIN_FOLDER_MISSING_INFO" = "“%@” kullanılamıyor. Bağlı olmayan bir diskte olabilir. Klasör geri geldiğinde SwiftBar eklentileri yükler.";
 "APP_CHOOSE_ANOTHER_FOLDER" = "Başka Bir Klasör Seç…";

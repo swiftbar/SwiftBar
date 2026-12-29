@@ -42,10 +42,10 @@ struct AppSettingsTests {
         #expect(manager.barItem.barItem.isVisible)
     }
 
-    @Test func defaultShellIsTheLoginShell() {
+    @Test func defaultShellIsTheLoginShellWhenItIsBashOrZsh() {
         #expect(ShellOptions.defaultPath(loginShell: "/bin/bash") == "/bin/bash")
-        #expect(ShellOptions.defaultPath(loginShell: "/bin/tcsh") == "/bin/tcsh")
-        for unusable in ["", "bash", "/missing/bash", "/usr/bin/true", "/bin"] {
+        #expect(ShellOptions.defaultPath(loginShell: "/bin/zsh") == "/bin/zsh")
+        for unusable in ["/bin/tcsh", "/bin/sh", "/bin/ksh", "/opt/homebrew/bin/fish", "", "bash", "/missing/bash", "/usr/bin/true", "/bin"] {
             #expect(ShellOptions.defaultPath(loginShell: unusable) == "/bin/zsh")
         }
         let originalShell = sharedEnv.userLoginShell

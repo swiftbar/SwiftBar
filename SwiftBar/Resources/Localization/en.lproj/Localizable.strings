@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "Terminal";
 "PF_HIDE_SWIFTBAR_ICON" = "Hide SwiftBar Icon";
 "PF_STEALTH_MODE" = "Hide SwiftBar in the menu bar";
+"PF_LINK_PERMISSIONS" = "Links";
+"PF_RESET_LINK_PERMISSIONS" = "Reset Allowed Commands and Values";
 "PF_CHECK_FOR_UPDATE" = "Update";
 "PF_CHECK_FOR_UPDATES" = "Check for Updates";
 "PR_INCLUDE_BETA_UPDATES" = "Include Pre-Release Versions";
@@ -115,6 +117,10 @@
 "APP_LINK_COMMAND_INFO" = "This command came from a link, not from an installed plugin. Run it only if you trust where the link came from.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Run Once";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Always Allow";
+"APP_LINK_PARAMETERS_TITLE" = "Pass these values to the plugin?";
+"APP_LINK_PARAMETERS_INFO" = "A link wants to refresh “%@” with these values. A plugin may run a value as a command. Allow this only if you trust where the link came from.";
+"APP_LINK_ALLOW_ONCE" = "Allow Once";
+"APP_LINK_DETAILS_LENGTH" = "The text is %d characters long. Scroll to read all of it.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Plugin folder not found";
 "APP_PLUGIN_FOLDER_MISSING_INFO" = "“%@” is not available. It may be on a disk that is not connected. SwiftBar loads the plugins when the folder is back.";
 "APP_CHOOSE_ANOTHER_FOLDER" = "Choose Another…";

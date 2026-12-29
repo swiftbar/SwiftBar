@@ -57,9 +57,18 @@ func linkTargetURL(_ href: String) -> URL? {
 /// Decides which parameters of a `swiftbar://refreshplugin` link become
 /// environment variables. Any web page can open such a link, so a parameter
 /// must not replace a variable or change how a shell, interpreter or common
-/// tool runs. Names are compared without case. No list of such names can be
-/// complete, so the plugin also has to mention the exact name itself.
+/// tool runs. Names are compared without case. A plugin lists the parameters it
+/// accepts in `swiftbar.refreshParams`. Any other name has to appear in the
+/// plugin and needs the user's consent, because even an ordinary value can be
+/// evaluated, for example by shell arithmetic.
 enum RefreshLinkEnvironment {
+    struct Parameters: Equatable {
+        /// Listed by the plugin.
+        var accepted: [String: String] = [:]
+        /// Used by the plugin, but not listed.
+        var needingConsent: [String: String] = [:]
+    }
+
     private static let routingKeys: Set<String> = ["NAME", "PLUGIN", "INDEX"]
 
     private static let reservedNames: Set<String> = [
@@ -74,14 +83,23 @@ enum RefreshLinkEnvironment {
         // Programs started by other tools
         "EDITOR", "VISUAL", "PAGER", "BROWSER", "LESSOPEN", "LESSCLOSE", "WGETRC", "KUBECONFIG",
         "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE",
+        "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXEC_PATH", "GIT_EXTERNAL_DIFF", "GIT_PROXY_COMMAND", "SSH_SK_PROVIDER", "SSH_PKCS11_HELPER",
+        "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES",
         // Interpreters and toolchains
         "CLASSPATH", "JAVA_HOME", "AWKPATH", "AWKLIBPATH", "TCLLIBPATH", "DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS", "VIRTUAL_ENV", "GOPATH", "GOROOT", "GOFLAGS",
+        "R_HOME", "R_PROFILE", "R_PROFILE_USER", "R_ENVIRON", "R_ENVIRON_USER", "R_LIBS", "R_LIBS_USER", "R_LIBS_SITE",
+        "UV_PYTHON", "CONDA_EXE", "CONDA_PYTHON_EXE",
     ]
 
     private static let reservedPrefixes = [
-        "SWIFTBAR_", "BASH", "ZSH_", "FISH_", "__", "LD_", "DYLD_", "MALLOC_", "OBJC_", "XCRUN_", "PYTHON", "PIP_", "UV_", "CONDA_",
-        "NODE_", "NPM_", "DENO_", "BUN_", "RUBY", "GEM_", "BUNDLE_", "PERL", "LUA_", "PHP", "JULIA_", "R_", "DOTNET_", "CORECLR_",
-        "GIT_", "SSH_", "SSL_", "OPENSSL_", "CURL_", "HOMEBREW_", "DOCKER_", "XDG_",
+        "SWIFTBAR_", "BASH", "ZSH_", "FISH_", "__", "LD_", "DYLD_", "MALLOC_", "OBJC_", "XCRUN_", "PYTHON",
+        "NODE_", "NPM_", "DENO_", "BUN_", "RUBY", "GEM_", "BUNDLE_", "PERL", "LUA_", "PHP", "JULIA_", "DOTNET_", "CORECLR_",
+        "GIT_CONFIG",
+    ]
+
+    /// Settings of common tools. A plugin can list such a name of its own.
+    private static let toolPrefixes = [
+        "R_", "PIP_", "UV_", "CONDA_", "GIT_", "SSH_", "SSL_", "OPENSSL_", "CURL_", "HOMEBREW_", "DOCKER_", "XDG_",
     ]
 
     /// Covers the option variables of interpreters (JAVA_TOOL_OPTIONS, RUBYOPT and the like).
@@ -89,13 +107,14 @@ enum RefreshLinkEnvironment {
         "_PRELOAD", "_OPTIONS", "_OPTS", "_PAGER", "_EDITOR", "_ASKPASS", "_SHELL", "_PROXY",
     ]
 
-    static func isAllowed(name: String, environmentNames: Set<String>) -> Bool {
+    private static func isAllowed(name: String, isListed: Bool, environmentNames: Set<String>) -> Bool {
         guard name.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil else { return false }
         let name = name.uppercased()
         return !routingKeys.contains(name) &&
             !reservedNames.contains(name) &&
             !environmentNames.contains(name) &&
             !reservedPrefixes.contains(where: name.hasPrefix) &&
+            (isListed || !toolPrefixes.contains(where: name.hasPrefix)) &&
             !reservedSuffixes.contains(where: name.hasSuffix)
     }
 
@@ -178,23 +197,22 @@ enum RefreshLinkEnvironment {
     }
 
     /// Logs every parameter that is dropped, except the ones that select the plugin.
-    static func variables(from queryParameters: [String: String], for plugin: Plugin,
-                          environment: [String: String] = ProcessInfo.processInfo.environment.merging(sharedEnv.systemEnvStr) { current, _ in current }) -> [String: String]
+    static func parameters(from queryParameters: [String: String], for plugin: Plugin,
+                           environment: [String: String] = ProcessInfo.processInfo.environment.merging(sharedEnv.systemEnvStr) { current, _ in current }) -> Parameters
     {
-        guard queryParameters.keys.contains(where: { !routingKeys.contains($0.uppercased()) }) else { return [:] }
-        let existingNames = Set(environment.keys).union(declaredNames(of: plugin)).map { $0.uppercased() }
-        let environmentNames = Set(existingNames)
+        guard queryParameters.keys.contains(where: { !routingKeys.contains($0.uppercased()) }) else { return Parameters() }
+        let environmentNames = Set(Set(environment.keys).union(declaredNames(of: plugin)).map { $0.uppercased() })
+        let listedNames = Set(plugin.metadata?.refreshParams ?? [])
         let allowed = queryParameters.filter { name, value in
-            isAllowed(name: name, environmentNames: environmentNames) && !value.unicodeScalars.contains("\0")
+            isAllowed(name: name, isListed: listedNames.contains(name), environmentNames: environmentNames) && !value.unicodeScalars.contains("\0")
         }
-        let usedNames = names(Set(allowed.keys), usedBy: plugin)
-        return queryParameters.filter { name, _ in
-            if usedNames.contains(name) { return true }
-            if !routingKeys.contains(name.uppercased()) {
-                os_log("Ignoring refresh link parameter %{public}@: it is reserved or the plugin does not use it", log: Log.plugin, type: .error, name)
-            }
-            return false
+        let usedNames = names(Set(allowed.keys).subtracting(listedNames), usedBy: plugin)
+        for name in queryParameters.keys where !routingKeys.contains(name.uppercased()) {
+            guard allowed[name] == nil || !(listedNames.contains(name) || usedNames.contains(name)) else { continue }
+            os_log("Ignoring refresh link parameter %{public}@: it is reserved or the plugin does not use it", log: Log.plugin, type: .error, name)
         }
+        return Parameters(accepted: allowed.filter { listedNames.contains($0.key) },
+                          needingConsent: allowed.filter { usedNames.contains($0.key) })
     }
 }
 

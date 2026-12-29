@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "终端";
 "PF_HIDE_SWIFTBAR_ICON" = "隐藏 SwiftBar 图标";
 "PF_STEALTH_MODE" = "在菜单栏隐藏 SwiftBar";
+"PF_LINK_PERMISSIONS" = "链接";
+"PF_RESET_LINK_PERMISSIONS" = "重置允许的命令和值";
 "PF_CHECK_FOR_UPDATE" = "更新";
 "PF_CHECK_FOR_UPDATES" = "检查更新";
 "PR_INCLUDE_BETA_UPDATES" = "包括预发布版本";
@@ -115,6 +117,10 @@
 "APP_LINK_COMMAND_INFO" = "此命令来自链接，而不是已安装的插件。请仅在信任链接来源时运行。";
 "APP_LINK_COMMAND_RUN_ONCE" = "运行一次";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "始终允许";
+"APP_LINK_PARAMETERS_TITLE" = "要将这些值传递给插件吗？";
+"APP_LINK_PARAMETERS_INFO" = "某个链接想使用这些值刷新“%@”。插件可能会将值作为命令运行。请仅在信任链接来源时允许。";
+"APP_LINK_ALLOW_ONCE" = "允许一次";
+"APP_LINK_DETAILS_LENGTH" = "文本共 %d 个字符。请滚动以阅读全部内容。";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "找不到插件文件夹";
 "APP_PLUGIN_FOLDER_MISSING_INFO" = "“%@”不可用。它可能位于未连接的磁盘上。文件夹恢复后，SwiftBar 会加载插件。";
 "APP_CHOOSE_ANOTHER_FOLDER" = "选择其他文件夹…";

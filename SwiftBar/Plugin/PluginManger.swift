@@ -202,20 +202,27 @@ struct PluginIgnoreRules {
     private struct Rule {
         let expression: NSRegularExpression
         let matchesFoldersOnly: Bool
+        var matchesPathOnly = false
     }
 
     private let rules: [Rule]
 
     init(content: String?) {
-        rules = (content ?? "").components(separatedBy: .newlines).compactMap { line in
+        rules = (content ?? "").components(separatedBy: .newlines).flatMap { line -> [Rule] in
             var pattern = line.trimmingCharacters(in: .whitespaces)
-            guard !pattern.isEmpty, !pattern.hasPrefix("#") else { return nil }
+            guard !pattern.isEmpty, !pattern.hasPrefix("#") else { return [] }
             let matchesFoldersOnly = pattern.hasSuffix("/")
             while pattern.hasSuffix("/") { pattern.removeLast() }
             guard !pattern.isEmpty,
                   let expression = try? NSRegularExpression(pattern: Self.regularExpression(for: pattern))
-            else { return nil }
-            return Rule(expression: expression, matchesFoldersOnly: matchesFoldersOnly)
+            else { return [] }
+            let rule = Rule(expression: expression, matchesFoldersOnly: matchesFoldersOnly)
+
+            // With everything inside ignored, the folder itself need not be entered.
+            guard !matchesFoldersOnly, pattern.hasSuffix("/**"), pattern != "/**",
+                  let folderExpression = try? NSRegularExpression(pattern: Self.regularExpression(for: String(pattern.dropLast(3))))
+            else { return [rule] }
+            return [rule, Rule(expression: folderExpression, matchesFoldersOnly: true, matchesPathOnly: true)]
         }
     }
 
@@ -245,38 +252,53 @@ struct PluginIgnoreRules {
         let name = (relativePath as NSString).lastPathComponent
         return rules.contains { rule in
             guard isDirectory || !rule.matchesFoldersOnly else { return false }
-            return [name, relativePath].contains { candidate in
+            return (rule.matchesPathOnly ? [relativePath] : [name, relativePath]).contains { candidate in
                 rule.expression.firstMatch(in: candidate, range: NSRange(candidate.startIndex..., in: candidate)) != nil
             }
         }
     }
 }
 
+/// A plugin folder with this many files is taken for a wrong choice, such as the Documents folder.
+let pluginFileLimit = 50
+
 struct PluginDiscovery {
     let files: [URL]
     /// Folders outside the plugin folder that are reached through symlinks.
     let linkedDirectories: [URL]
+    /// Folders inside the plugin folder that are reached through symlinks.
+    var internalLinkedDirectories: [URL] = []
 }
 
 /// Finds plugin candidates with a single traversal of the plugin folder.
 /// Ignored folders are not entered, and every real folder is visited once, so
 /// symlink cycles end. Symlinked folders are visited last: a file that is also
-/// reachable without a symlink keeps its direct path.
-func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, fileManager: FileManager = .default) -> PluginDiscovery {
+/// reachable without a symlink keeps its direct path. A symlinked folder that
+/// would exceed `pluginFileLimit`, or has more than `linkedEntryLimit` entries
+/// to look at, is left out as a whole.
+func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, linkedEntryLimit: Int = 5000, fileManager: FileManager = .default) -> PluginDiscovery {
     let rootPath = rootURL.resolvingSymlinksInPath().path
     var visitedPaths = Set<String>()
     var symlinkedDirectories: [(url: URL, relativePath: String)] = []
     var linkedDirectories: [URL] = []
+    var internalLinkedDirectories: [URL] = []
     var files: [URL] = []
+    /// Entries left to look at in the current symlinked folder, nil outside of one.
+    var remainingEntries: Int?
 
-    func visit(directory: URL, relativePath: String) {
+    /// Returns false once a limit for symlinked folders is exceeded.
+    func visit(directory: URL, relativePath: String) -> Bool {
         // Contents of a symlinked folder are only listed for the resolved URL.
         let resolvedDirectory = directory.resolvingSymlinksInPath()
         guard visitedPaths.insert(resolvedDirectory.path).inserted,
               let entries = try? fileManager.contentsOfDirectory(at: resolvedDirectory, includingPropertiesForKeys: [.isSymbolicLinkKey], options: .skipsHiddenFiles)
-        else { return }
+        else { return true }
 
         for entry in entries {
+            if let remaining = remainingEntries {
+                guard remaining > 0, files.count < pluginFileLimit else { return false }
+                remainingEntries = remaining - 1
+            }
             let name = entry.lastPathComponent
             let entryRelativePath = relativePath.isEmpty ? name : "\(relativePath)/\(name)"
             var isDirectory: ObjCBool = false
@@ -298,21 +320,31 @@ func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, fileMa
             } else if (try? entry.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
                 symlinkedDirectories.append((url, entryRelativePath))
             } else {
-                visit(directory: url, relativePath: entryRelativePath)
+                guard visit(directory: url, relativePath: entryRelativePath) else { return false }
             }
         }
+        return remainingEntries == nil || files.count < pluginFileLimit
     }
 
-    visit(directory: rootURL, relativePath: "")
+    _ = visit(directory: rootURL, relativePath: "")
     while !symlinkedDirectories.isEmpty {
         let link = symlinkedDirectories.removeFirst()
         let target = link.url.resolvingSymlinksInPath()
         // A folder that contains the plugin folder is a cycle, not a plugin source.
         guard target.path != "/", !"\(rootPath)/".hasPrefix("\(target.path)/") else { continue }
-        if !visitedPaths.contains(target.path), !target.path.hasPrefix("\(rootPath)/") {
-            linkedDirectories.append(target)
+        guard !visitedPaths.contains(target.path) else { continue }
+        let previous = (files: files, visitedPaths: visitedPaths, symlinkedDirectories: symlinkedDirectories)
+        remainingEntries = linkedEntryLimit
+        guard visit(directory: link.url, relativePath: link.relativePath) else {
+            os_log("Skipping symlinked folder %{public}@, it has too many files", log: Log.plugin, type: .error, link.url.path)
+            (files, visitedPaths, symlinkedDirectories) = previous
+            continue
         }
-        visit(directory: link.url, relativePath: link.relativePath)
+        if !target.path.hasPrefix("\(rootPath)/") {
+            linkedDirectories.append(target)
+        } else {
+            internalLinkedDirectories.append(target)
+        }
     }
 
     // A `.swiftbar` symlink makes its resolved target an atomic package.
@@ -338,7 +370,7 @@ func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, fileMa
         }
     }
 
-    return PluginDiscovery(files: uniqueFiles, linkedDirectories: linkedDirectories)
+    return PluginDiscovery(files: uniqueFiles, linkedDirectories: linkedDirectories, internalLinkedDirectories: internalLinkedDirectories)
 }
 
 /// File name an imported plugin gets, or nil when the URL does not name a plain file.
@@ -526,6 +558,8 @@ class PluginManager: ObservableObject {
     private var firstPendingDirectoryChange: Date?
     /// Symlinked folders found by the latest load, observed together with the plugin folder.
     private var linkedPluginDirectories: [URL] = []
+    /// Symlinked folders that lie in the plugin folder, maybe below an ignored one.
+    private var internalLinkedPaths: [String] = []
     /// Polls for a plugin folder that is not available, for example on an unmounted disk.
     private var missingDirectoryTimer: Timer?
     var missingDirectoryCheckInterval: TimeInterval = 5
@@ -729,6 +763,7 @@ class PluginManager: ObservableObject {
 
     func loadPlugins() {
         let discovery = discoverPlugins()
+        internalLinkedPaths = discovery.internalLinkedDirectories.map(\.path)
         #if !MAC_APP_STORE
             let linkedDirectories = discovery.linkedDirectories.sorted { $0.path < $1.path }
             if directoryObserver?.url != pluginDirectoryURL || linkedPluginDirectories != linkedDirectories {
@@ -739,7 +774,7 @@ class PluginManager: ObservableObject {
         watchForMissingPluginDirectory()
         let discoveredFilePlugins = discovery.files
         let freshFilePlugins = getLoadablePluginList(from: discoveredFilePlugins)
-        guard discoveredFilePlugins.count < 50 else {
+        guard discoveredFilePlugins.count < pluginFileLimit else {
             // Every change below the folder leads here, so ask once per folder.
             guard warnedDirectoryURL != pluginDirectoryURL else { return }
             warnedDirectoryURL = pluginDirectoryURL
@@ -889,6 +924,11 @@ class PluginManager: ObservableObject {
 
         // Empty content removes a plugin; there is nothing to remove.
         guard !content.isEmpty else { return }
+        // Plugins with the same ID share a menu bar item, so a link could take over an installed plugin's.
+        guard !isFromLink || !plugins.contains(where: { $0.id == pluginId }) else {
+            os_log("Ignoring ephemeral plugin from a link, its name is the ID of another plugin: %{public}@", log: Log.plugin, type: .error, pluginId)
+            return
+        }
         let plugin = EphemeralPlugin(id: pluginId, content: content, exitAfter: exitAfter)
         plugin.isFromLink = isFromLink
         plugins.append(plugin)
@@ -981,7 +1021,7 @@ class PluginManager: ObservableObject {
             do {
                 directoryObserver = try DirectoryObserver(url: url, linkedURLs: linkedPluginDirectories) { [weak self] changedPaths in
                     DispatchQueue.main.async {
-                        guard let self, !self.isWithinLoadedPackages(changedPaths) else { return }
+                        guard let self, self.needsReload(forChangesIn: changedPaths) else { return }
                         self.directoryChanged()
                     }
                 }
@@ -992,6 +1032,26 @@ class PluginManager: ObservableObject {
             }
         }
     #endif
+
+    /// Whether a change is outside of ignored folders and loaded packages.
+    func needsReload(forChangesIn paths: [String]) -> Bool {
+        guard !paths.isEmpty, let rootPath = pluginDirectoryURL?.resolvingSymlinksInPath().path else { return true }
+        let ignoreRules = PluginIgnoreRules(content: ignoreFileContent)
+        let pluginFolders = Set(filePlugins.map { URL(fileURLWithPath: $0.file).resolvingSymlinksInPath().deletingLastPathComponent().path })
+        return paths.contains { path in
+            let resolvedPath = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            // Symlinks can lead to plugins below an ignored folder.
+            let isUsed = pluginFolders.contains(resolvedPath) || internalLinkedPaths.contains { "\(resolvedPath)/".hasPrefix("\($0)/") }
+            if !isUsed, resolvedPath.hasPrefix("\(rootPath)/") {
+                var folder = ""
+                for component in resolvedPath.dropFirst(rootPath.count + 1).split(separator: "/") {
+                    folder += folder.isEmpty ? component : "/\(component)"
+                    if ignoreRules.ignores(relativePath: folder, isDirectory: true) { return false }
+                }
+            }
+            return !isWithinLoadedPackages([path])
+        }
+    }
 
     /// A packaged plugin may keep its own files inside its bundle. Reloading it
     /// for those writes would run it again, and so never end.
