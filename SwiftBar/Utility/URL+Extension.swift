@@ -95,7 +95,7 @@ enum RefreshLinkEnvironment {
 
     private static let reservedPrefixes = [
         "SWIFTBAR_", "BASH", "ZSH_", "FISH_", "__", "LD_", "DYLD_", "MALLOC", "OBJC_", "XCRUN_", "PYTHON",
-        "NODE_", "NPM_", "DENO_", "BUN_", "RUBY", "GEM_", "BUNDLE_", "PERL", "LUA_", "PHP", "JULIA_", "DOTNET_", "CORECLR_",
+        "NODE_", "NPM_", "DENO_", "BUN_", "RUBY", "GEM_", "BUNDLE_", "PERL", "LUA_", "PHP", "JULIA_", "DOTNET_", "CORECLR_", "RUST", "CARGO_",
         "GIT_CONFIG",
     ]
 

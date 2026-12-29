@@ -585,7 +585,7 @@ struct LinkHandlingTests {
     // MARK: refreshplugin
 
     @Test(arguments: ["BASH_ENV", "ENV", "BASH_FUNC_ls%%", "SHELLOPTS", "BASHOPTS", "PS4", "PROMPT_COMMAND", "IFS", "CDPATH", "ZDOTDIR", "PATH", "path",
-                      "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONSTARTUP", "NODE_OPTIONS", "RUBYOPT", "GEM_HOME", "BUNDLE_GEMFILE", "PERL5OPT", "LUA_INIT",
+                      "LD_PRELOAD", "RUSTC_WRAPPER", "CARGO_HOME", "DYLD_INSERT_LIBRARIES", "PYTHONSTARTUP", "NODE_OPTIONS", "RUBYOPT", "GEM_HOME", "BUNDLE_GEMFILE", "PERL5OPT", "LUA_INIT",
                       "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PHPRC", "GIT_SSH_COMMAND", "SSH_AUTH_SOCK", "EDITOR", "VISUAL", "PAGER",
                       "MY_PRELOAD", "MallocStackLogging", "MallocLogFile", "bash_env", "DEVELOPER_DIR", "SWIFTBAR_PLUGIN_PATH", "OS_APPEARANCE", "PACKAGE_DIR", "Name", "plugin", "INDEX",
                       "existing_variable", "1ABC", "A-B", "A B", "", "É"])
