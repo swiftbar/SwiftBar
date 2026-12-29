@@ -895,8 +895,8 @@ class PluginManager: ObservableObject {
         pluginInvokeQueue.cancelAllOperations()
     }
 
-    func rebuildAllMenus() {
-        menuBarItems.values.forEach { $0.updateMenu(content: $0.plugin?.content) }
+    func updateSwiftBarIcons() {
+        menuBarItems.values.forEach { $0.updateSwiftBarIcon() }
     }
 
     /// Plugin at a zero-based position among the plugins visible in the menu bar, from the left.

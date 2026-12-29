@@ -140,31 +140,20 @@ struct MenuLineParameters: Codable, Equatable {
         byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\t")
     }
 
-    /// Whether the word at `start` is the `key=` of another parameter rather
-    /// than a value that merely contains an equals sign, such as a URL, a
-    /// `--flag=value` argument or padded base64.
+    /// Whether the word at `start` is the `key=` of another parameter rather than
+    /// a value that contains an equals sign, such as a URL, `NAME=value` or padded
+    /// base64. Only a documented name makes it a parameter.
     private static func startsParameter(_ bytes: [UInt8], at start: Int) -> Bool {
-        guard start < bytes.count, isASCIILetter(bytes[start]) else { return false }
         var pos = start
-        while pos < bytes.count, isParameterNameByte(bytes[pos]) {
+        while pos < bytes.count, isASCIILetterOrDigit(bytes[pos]) {
             pos += 1
         }
-        let nameEnd = pos
+        let name = String(decoding: bytes[start ..< pos], as: UTF8.self).lowercased()
         while pos < bytes.count, isBlank(bytes[pos]) {
             pos += 1
         }
         guard pos < bytes.count, bytes[pos] == equalsSign else { return false }
-        let next = pos + 1
-        if next < bytes.count, bytes[next] == equalsSign {
-            return false
-        }
-        if pos == nameEnd, next == bytes.count || isBlank(bytes[next]) {
-            // `word=` is either base64 padding or one more empty parameter.
-            // Only a documented name makes it the latter.
-            let name = String(decoding: bytes[start ..< nameEnd], as: UTF8.self).lowercased()
-            return parameterNames.contains(name.trimmingCharacters(in: .decimalDigits))
-        }
-        return true
+        return parameterNames.contains(name.trimmingCharacters(in: .decimalDigits))
     }
 
     /// Documented names, without the index of `param1` or `sfcolor2`.
@@ -175,21 +164,12 @@ struct MenuLineParameters: Codable, Equatable {
         "trim", "valign", "webview", "webviewh", "webvieww", "width", "height", "zoom",
     ]
 
-    private static func isASCIILetter(_ byte: UInt8) -> Bool {
+    private static func isASCIILetterOrDigit(_ byte: UInt8) -> Bool {
         switch byte {
-        case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "A") ... UInt8(ascii: "Z"):
+        case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "A") ... UInt8(ascii: "Z"), UInt8(ascii: "0") ... UInt8(ascii: "9"):
             true
         default:
             false
-        }
-    }
-
-    private static func isParameterNameByte(_ byte: UInt8) -> Bool {
-        switch byte {
-        case UInt8(ascii: "0") ... UInt8(ascii: "9"), UInt8(ascii: "_"), UInt8(ascii: "-"):
-            true
-        default:
-            isASCIILetter(byte)
         }
     }
 

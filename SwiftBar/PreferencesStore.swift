@@ -110,7 +110,7 @@ class PreferencesStore: ObservableObject {
     @Published var swiftBarIconIsHidden: Bool {
         didSet {
             PreferencesStore.setValue(value: swiftBarIconIsHidden, key: .HideSwiftBarIcon)
-            delegate.pluginManager.rebuildAllMenus()
+            delegate.pluginManager.updateSwiftBarIcons()
         }
     }
 

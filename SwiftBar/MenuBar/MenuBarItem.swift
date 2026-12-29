@@ -403,7 +403,7 @@ extension MenubarItem {
             // put swiftbar menu as submenu
             swiftBarItem.attributedTitle = NSAttributedString(string: swiftBarItem.title, attributes: [.font: NSFont.menuBarFont(ofSize: 0)])
             swiftBarItem.submenu = menu
-            swiftBarItem.image = PreferencesStore.shared.swiftBarIconIsHidden ? nil : NSImage(named: "AppIcon")?.resizedCopy(w: 21, h: 21)
+            updateSwiftBarIcon()
             statusBarMenu.addItem(swiftBarItem)
 
             // default plugin menu items
@@ -698,6 +698,10 @@ extension MenubarItem {
         if !titleLines.isEmpty {
             setMenuTitle(title: currentTitleLine)
         }
+    }
+
+    func updateSwiftBarIcon() {
+        swiftBarItem.image = PreferencesStore.shared.swiftBarIconIsHidden ? nil : NSImage(named: "AppIcon")?.resizedCopy(w: 21, h: 21)
     }
 
     private func updateAppearance(of item: NSMenuItem) {

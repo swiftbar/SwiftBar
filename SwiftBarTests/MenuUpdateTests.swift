@@ -301,6 +301,24 @@ struct FoldStateTests {
         }
     }
 
+    @Test func hidingTheSwiftBarIconAppliesToOpenMenusAtOnce() throws {
+        let (item, plugin) = makeMenuBarItem()
+        let prefs = PreferencesStore.shared
+        let manager = try #require(delegate.pluginManager)
+        let wasHidden = prefs.swiftBarIconIsHidden
+        manager.menuBarItems[plugin.id] = item
+        defer {
+            manager.menuBarItems[plugin.id] = nil
+            prefs.swiftBarIconIsHidden = wasHidden
+        }
+        plugin.content = "Title\n---\nRow"
+        prefs.swiftBarIconIsHidden = false
+        item._updateMenu(content: plugin.content)
+        #expect(item.swiftBarItem.image != nil)
+        prefs.swiftBarIconIsHidden = true
+        #expect(item.swiftBarItem.image == nil)
+    }
+
     @Test func rowsNestedRightAfterASeparatorStayVisible() throws {
         let (item, _) = makeMenuBarItem()
         item._updateMenu(content: "Title\n---\n--Orphan\nParent\n--A\n---\n--B\nLast")

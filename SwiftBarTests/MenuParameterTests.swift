@@ -35,6 +35,7 @@ struct MenuParameterParsingTests {
         ("param1= QUI= param2= QQ== param3=c", ["param1": "QUI=", "param2": "QQ==", "param3": "c"]),
         ("param1= --flag=value param2=b", ["param1": "--flag=value", "param2": "b"]),
         ("param1= -x=1", ["param1": "-x=1"]),
+        ("bash=/usr/bin/env param1= FOO=bar param2= foo= param3=c", ["bash": "/usr/bin/env", "param1": "FOO=bar", "param2": "foo=", "param3": "c"]),
         ("param1= 9a=1 param2= _b=2", ["param1": "9a=1", "param2": "_b=2"]),
         ("tooltip= sfcolor2= color=red", ["tooltip": "", "sfcolor2": "", "color": "red"]),
         ("tooltip= size = 12", ["tooltip": "", "size": "12"]),
