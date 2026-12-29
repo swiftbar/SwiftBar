@@ -55,44 +55,50 @@ struct UTF8ChunkDecoder {
     }
 }
 
-func getEnvExportString(env: [String: String]) -> String {
+func getEnvExportString(env: [String: String], loginShell: String = sharedEnv.userLoginShell) -> String {
     // Names are written into the command unquoted, so anything that is not a
     // plain identifier would be executed as shell text.
     let dict = sharedEnv.systemEnvStr.merging(env) { current, _ in current }
         .filter { $0.key.isShellIdentifier }
-    let shell = sharedEnv.userLoginShell.lowercased()
+    let shell = loginShell.lowercased()
 
     // Check for tcsh/csh
     if shell.contains("tcsh") || shell.contains("csh") {
         // tcsh/csh uses: setenv VAR value
-        return dict.map { "setenv \($0.key) \($0.value.quoteIfNeeded())" }.joined(separator: "; ")
+        return dict.map { "setenv \($0.key) \($0.value.shellQuoted())" }.joined(separator: "; ")
     }
 
     // Check for fish
     if shell.contains("fish") {
         // fish uses: set -x VAR value
-        return dict.map { "set -x \($0.key) \($0.value.quoteIfNeeded())" }.joined(separator: "; ")
+        return dict.map { "set -x \($0.key) \($0.value.shellQuoted())" }.joined(separator: "; ")
     }
 
     // Default to bash/zsh/sh syntax: export VAR=value
-    return "export \(dict.map { "\($0.key)=\($0.value.quoteIfNeeded())" }.joined(separator: " "))"
+    return "export \(dict.map { "\($0.key)=\($0.value.shellQuoted())" }.joined(separator: " "))"
 }
 
-func buildTerminalCommand(script: String, args: [String] = [], env: [String: String] = [:]) -> String {
-    let command = ([script.shellCommandWord()] + args.map { $0.quoteIfNeeded() }).joined(separator: " ")
-    return "\(getEnvExportString(env: env)); \(command)"
+/// - Parameter literalArguments: Passes the arguments exactly as they are. Needed for values that
+///   do not come from a plugin, because quotes and operators such as `;` are otherwise respected.
+func buildTerminalCommand(script: String, args: [String] = [], env: [String: String] = [:], literalArguments: Bool = false,
+                          loginShell: String = sharedEnv.userLoginShell) -> String
+{
+    let command = ([script.shellCommandWord()] + args.map { literalArguments ? $0.shellQuoted() : $0.quoteIfNeeded() }).joined(separator: " ")
+    return "\(getEnvExportString(env: env, loginShell: loginShell)); \(command)"
 }
 
 /// Launches a script and returns its stdout/stderr output.
 ///
 /// - Parameter workingDirectory: If non-nil, sets `Process.currentDirectoryURL`
 ///   so the script runs with this as its working directory (used by packaged plugins).
+/// - Parameter literalArguments: See `buildTerminalCommand`.
 @discardableResult func runScript(to command: String,
                                   args: [String] = [],
                                   process: Process = Process(),
                                   env: [String: String] = [:],
                                   workingDirectory: String? = nil,
                                   runInBash: Bool = true,
+                                  literalArguments: Bool = false,
                                   streamOutput: Bool = false,
                                   stdinPipe: Pipe? = nil,
                                   launchProcess: ((Process) throws -> Void)? = nil,
@@ -104,7 +110,7 @@ func buildTerminalCommand(script: String, args: [String] = [], env: [String: Str
     if let workingDirectory {
         process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory)
     }
-    return try process.launchScript(with: command, args: args, runInBash: runInBash, streamOutput: streamOutput, stdinPipe: stdinPipe, launchProcess: launchProcess, onOutputUpdate: onOutputUpdate)
+    return try process.launchScript(with: command, args: args, runInBash: runInBash, literalArguments: literalArguments, streamOutput: streamOutput, stdinPipe: stdinPipe, launchProcess: launchProcess, onOutputUpdate: onOutputUpdate)
 }
 
 /// A single script launch that can be stopped from any thread, before or after its process starts.
@@ -249,7 +255,7 @@ private extension Process {
         kill(ownsGroup ? -processIdentifier : processIdentifier, signal)
     }
 
-    @discardableResult func launchScript(with script: String, args: [String], runInBash: Bool = true, streamOutput: Bool, stdinPipe: Pipe? = nil, launchProcess: ((Process) throws -> Void)?, onOutputUpdate: @escaping (String?) -> Void) throws -> (out: String, err: String?) {
+    @discardableResult func launchScript(with script: String, args: [String], runInBash: Bool = true, literalArguments: Bool, streamOutput: Bool, stdinPipe: Pipe? = nil, launchProcess: ((Process) throws -> Void)?, onOutputUpdate: @escaping (String?) -> Void) throws -> (out: String, err: String?) {
         let launch = {
             if let launchProcess {
                 try launchProcess(self)
@@ -264,7 +270,7 @@ private extension Process {
             let shell = onPluginMain { delegate.prefs.shell }
             executableURL = URL(fileURLWithPath: shell.path)
             // When executing in a shell, we need to properly escape arguments to handle special characters
-            let escapedArgs = args.map { $0.quoteIfNeeded() }
+            let escapedArgs = args.map { literalArguments ? $0.shellQuoted() : $0.quoteIfNeeded() }
             arguments = ["-c", "\(script.shellCommandWord()) \(escapedArgs.joined(separator: " "))"]
             if shell.path.hasSuffix("bash") || shell.path.hasSuffix("zsh") {
                 arguments?.insert("-l", at: 1)

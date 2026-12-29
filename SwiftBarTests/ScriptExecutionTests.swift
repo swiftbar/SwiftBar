@@ -106,17 +106,54 @@ struct ShellQuotingTests {
         let script = try makeTestScript(name, in: directory, "printf '%s|' ran \"$@\"")
         #expect(try runScript(to: script.path, args: ["", "x y"]).out == "ran||x y|")
 
-        let terminal = try runScript(to: "/bin/bash", args: ["-c", buildTerminalCommand(script: script.path, args: ["", "x y"])], runInBash: false)
+        let terminal = try runScript(to: "/bin/bash", args: ["-c", buildTerminalCommand(script: script.path, args: ["", "x y"], loginShell: "/bin/bash")], runInBash: false)
         #expect(terminal.out == "ran||x y|")
     }
 
     @Test func commandsKeepShellExpansion() throws {
-        #expect(try runScript(to: "/bin/bash", args: ["-c", buildTerminalCommand(script: "$SHELL_TOOL", args: ["hi"], env: ["SHELL_TOOL": "echo"])], runInBash: false).out == "hi\n")
+        #expect(try runScript(to: "/bin/bash", args: ["-c", buildTerminalCommand(script: "$SHELL_TOOL", args: ["hi"], env: ["SHELL_TOOL": "echo"], loginShell: "/bin/bash")], runInBash: false).out == "hi\n")
+    }
+
+    private static let hostileValues = [
+        "a\\'; echo INJECTED; echo '", "x\\", "\\\\", "\\", "'foo\\'", "'foo'", "'O'\\''Reilly'", "'", "''", "", "a\\ b", "tab\there",
+        "$HOME `id` $(id)", "a!b !! !$", ";", "&&", "|", ">", "*", "~", "#x", "%self", "{a,b}", "\"q\"", "é ● 🌍",
+    ]
+    private static let shells = ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/tcsh", "/bin/csh", "/bin/dash", "/bin/ksh",
+                                 "/opt/homebrew/bin/fish", "/usr/local/bin/fish"]
+        .filter { FileManager.default.isExecutableFile(atPath: $0) }
+
+    private func run(_ command: String, in shell: String) throws -> [String] {
+        let options = shell.hasSuffix("csh") ? ["-f"] : shell.hasSuffix("fish") ? ["--no-config"] : []
+        let output = try runScript(to: shell, args: options + ["-c", command], runInBash: false).out
+        return output.components(separatedBy: "\u{1}").dropLast()
+    }
+
+    @Test(arguments: shells) func quotedValuesSurviveEveryShell(shell: String) throws {
+        let values = Self.hostileValues
+        #expect(try run("/usr/bin/printf '%s\\001' " + values.map { $0.shellQuoted() }.joined(separator: " "), in: shell) == values)
+        // Quoting twice must not change what a quoted word stands for.
+        for value in values { #expect(value.shellQuoted().quoteIfNeeded() == value.shellQuoted()) }
+        #expect(try run("/usr/bin/printf '%s\\001' " + ["'foo\\'", "'it'\\''s'"].map { $0.quoteIfNeeded() }.joined(separator: " "), in: shell)
+            == ["foo\\", "it's"])
+    }
+
+    @Test(arguments: shells) func terminalCommandsPassValuesLiterally(shell: String) throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let script = try makeTestScript("back\\slash's.sh", in: directory, """
+        printf '%s\\001' "$@"
+        i=0; while [ $i -lt \(Self.hostileValues.count) ]; do eval "printf '%s\\\\001' \\"\\$V_$i\\""; i=$((i + 1)); done
+        """)
+        let environment = Dictionary(uniqueKeysWithValues: Self.hostileValues.enumerated().map { ("V_\($0)", $1) })
+        let command = buildTerminalCommand(script: script.path, args: Self.hostileValues, env: environment, literalArguments: true, loginShell: shell)
+        #expect(try run(command, in: shell) == Self.hostileValues + Self.hostileValues)
+        #expect(try runScript(to: script.path, args: Self.hostileValues, env: environment, literalArguments: true).out
+            .components(separatedBy: "\u{1}").dropLast() == (Self.hostileValues + Self.hostileValues)[...])
     }
 
     @Test func invalidVariableNamesDoNotReachTheShell() {
-        let export = getEnvExportString(env: ["GOOD_1": "yes", "X;touch /tmp/x;Y": "1", "1BAD": "1", "A-B": "1", "": "1", "É": "1", "LINE\n": "1"])
-        #expect(export.contains("GOOD_1=yes"))
+        let export = getEnvExportString(env: ["GOOD_1": "yes", "X;touch /tmp/x;Y": "1", "1BAD": "1", "A-B": "1", "": "1", "É": "1", "LINE\n": "1"], loginShell: "/bin/zsh")
+        #expect(export.contains("GOOD_1='yes'"))
         for fragment in ["touch", "1BAD", "A-B", "É", "LINE"] { #expect(!export.contains(fragment)) }
     }
 }
