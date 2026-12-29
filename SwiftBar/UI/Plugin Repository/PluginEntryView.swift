@@ -59,7 +59,7 @@ struct PluginEntryView: View {
                         URLTextView(text: Localizable.PluginRepository.PluginSource.localized, url: url, sfSymbol: "chevron.left.slash.chevron.right")
                     }
 
-                    if let url = URL(string: pluginEntry.aboutURL) {
+                    if let url = pluginEntry.webAboutURL {
                         URLTextView(text: Localizable.PluginRepository.AboutPlugin.localized, url: url, sfSymbol: "info.circle")
                     }
                 }
@@ -205,6 +205,8 @@ struct PluginEntryModalView: View {
                                         installStatus = .Failed
                                     }
                                 }
+                            } else {
+                                installStatus = .Failed
                             }
                         }) {
                             HStack {

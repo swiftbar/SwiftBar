@@ -90,6 +90,7 @@
 "PR_INSTALL_STATUS_INSTALLED" = "Yüklendi";
 "PR_INSTALL_STATUS_FAILED" = "Başarısız";
 "PR_INSTALL_STATUS_DOWNLOADING" = "İndiriliyor";
+"PR_LOAD_FAILED_MESSAGE" = "Eklenti deposu yüklenemedi";
 
 
 //App strings
@@ -107,6 +108,35 @@
 "APP_PLUGIN_TIMED_OUT_MESSAGE" = "Eklenti, <seconds> saniyelik zaman aşımı süresini aştığı için durduruldu.";
 "OK" = "Tamam";
 "CANCEL" = "Vazgeç";
+"APP_IMPORT_FROM_LINK_TITLE" = "Bu eklenti yüklensin mi?";
+"APP_IMPORT_FROM_LINK_INFO" = "Bir bağlantı, SwiftBar’dan “%@” eklentisini yüklemesini istedi. Bir eklenti Mac’inizde her komutu çalıştırabilir. Yalnızca kaynağa güveniyorsanız devam edin.";
+"APP_IMPORT_FROM_LINK_ACTION" = "Yükle";
+"APP_LINK_COMMAND_TITLE" = "Bu komut çalıştırılsın mı?";
+"APP_LINK_COMMAND_INFO" = "Bu komut yüklü bir eklentiden değil, bir bağlantıdan geldi. Yalnızca bağlantının kaynağına güveniyorsanız çalıştırın.";
+"APP_LINK_COMMAND_RUN_ONCE" = "Bir Kez Çalıştır";
+"APP_LINK_COMMAND_ALWAYS_ALLOW" = "Her Zaman İzin Ver";
+"APP_PLUGIN_FOLDER_MISSING_TITLE" = "Eklenti klasörü bulunamadı";
+"APP_PLUGIN_FOLDER_MISSING_INFO" = "“%@” kullanılamıyor. Bağlı olmayan bir diskte olabilir. Klasör geri geldiğinde SwiftBar eklentileri yükler.";
+"APP_CHOOSE_ANOTHER_FOLDER" = "Başka Bir Klasör Seç…";
+"APP_RETRY" = "Yeniden Dene";
+"APP_CONTINUE" = "Devam Et";
+
+//Main menu strings
+"MM_EDIT" = "Düzen";
+"MM_UNDO" = "Geri Al";
+"MM_REDO" = "Yinele";
+"MM_CUT" = "Kes";
+"MM_COPY" = "Kopyala";
+"MM_PASTE" = "Yapıştır";
+"MM_SELECT_ALL" = "Tümünü Seç";
+"MM_WINDOW" = "Pencere";
+"MM_MINIMIZE" = "Küçült";
+"MM_ZOOM" = "Büyüt/Küçült";
+"MM_CLOSE" = "Kapat";
+"MM_BRING_ALL_TO_FRONT" = "Tümünü Öne Getir";
+"MM_HIDE" = "SwiftBar’ı Gizle";
+"MM_HIDE_OTHERS" = "Diğerlerini Gizle";
+"MM_SHOW_ALL" = "Tümünü Göster";
 
 // Plugin Repository Categories
 "CAT_AWS" = "AWS";

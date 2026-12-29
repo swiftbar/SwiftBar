@@ -137,6 +137,143 @@ func kittyExecutableURL(workspace: NSWorkspace = .shared) -> URL? {
     return nil
 }
 
+/// A command that reached SwiftBar through a swiftbar:// link.
+struct LinkCommand: Codable, Equatable {
+    enum Kind: String, Codable {
+        case bash
+        case stdin
+    }
+
+    let kind: Kind
+    let command: String
+    let arguments: [String]
+
+    /// The exact command, one argument per line. Nothing in it can pass as
+    /// another argument, change the text direction or stay invisible.
+    var displayText: String {
+        ([command.showingInvisibleCharacters] + arguments.enumerated().map { index, argument in
+            "[\(index + 1)] \(argument.showingInvisibleCharacters)"
+        }).joined(separator: "\n")
+    }
+}
+
+extension String {
+    /// Line breaks, control, formatting and unusual space characters as `\u{…}`.
+    var showingInvisibleCharacters: String {
+        unicodeScalars.map { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned:
+                return "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
+            case .spaceSeparator where scalar != " ":
+                return "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
+            default:
+                return String(scalar)
+            }
+        }.joined()
+    }
+}
+
+/// Decides whether a command from a link may run. `prompt` asks the user.
+final class LinkCommandApproval {
+    enum Decision {
+        case cancel
+        case runOnce
+        case alwaysAllow
+    }
+
+    static let shared = LinkCommandApproval()
+    private let prefs: PreferencesStore
+    var prompt: (LinkCommand) -> Decision
+
+    init(prefs: PreferencesStore = .shared, prompt: @escaping (LinkCommand) -> Decision = LinkConsentAlert.askToRun) {
+        self.prefs = prefs
+        self.prompt = prompt
+    }
+
+    func isAllowed(_ command: LinkCommand) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard !prefs.allowedLinkCommands.contains(command) else { return true }
+
+        switch prompt(command) {
+        case .cancel:
+            os_log("User declined a command from a link", log: Log.plugin, type: .info)
+            return false
+        case .runOnce:
+            return true
+        case .alwaysAllow:
+            prefs.allowedLinkCommands.append(command)
+            return true
+        }
+    }
+}
+
+/// Alerts for requests that come from links. Cancel is the default button.
+enum LinkConsentAlert {
+    private static var isShowing = false
+
+    static func makeAlert(title: String, message: String, details: String, actions: [String]) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: Localizable.App.CancelButton.localized).keyEquivalent = "\r"
+        for action in actions {
+            alert.addButton(withTitle: action).keyEquivalent = ""
+        }
+
+        // Scrolls, so that long text cannot push the buttons off the screen.
+        let scrollView = NSTextView.scrollableTextView()
+        scrollView.frame = NSRect(x: 0, y: 0, width: 420, height: 110)
+        scrollView.borderType = .bezelBorder
+        if let textView = scrollView.documentView as? NSTextView {
+            textView.isEditable = false
+            textView.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            textView.string = details
+        }
+        alert.accessoryView = scrollView
+        return alert
+    }
+
+    static func makeRunAlert(for command: LinkCommand) -> NSAlert {
+        makeAlert(title: Localizable.App.LinkCommandTitle.localized,
+                  message: Localizable.App.LinkCommandInfo.localized,
+                  details: command.displayText,
+                  actions: [Localizable.App.LinkCommandRunOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
+    }
+
+    static func makeImportAlert(source: URL, fileName: String) -> NSAlert {
+        makeAlert(title: Localizable.App.ImportFromLinkTitle.localized,
+                  message: String(format: Localizable.App.ImportFromLinkInfo.localized, fileName.showingInvisibleCharacters),
+                  details: source.absoluteString.showingInvisibleCharacters,
+                  actions: [Localizable.App.ImportFromLinkAction.localized])
+    }
+
+    static func askToRun(_ command: LinkCommand) -> LinkCommandApproval.Decision {
+        switch run(makeRunAlert(for: command)) {
+        case .alertSecondButtonReturn:
+            return .runOnce
+        case .alertThirdButtonReturn:
+            return .alwaysAllow
+        default:
+            return .cancel
+        }
+    }
+
+    static func askToImport(source: URL, fileName: String) -> Bool {
+        run(makeImportAlert(source: source, fileName: fileName)) == .alertSecondButtonReturn
+    }
+
+    /// Declines while another request is on screen, so that links cannot stack
+    /// alerts, and in tests, where nobody can answer.
+    private static func run(_ alert: @autoclosure () -> NSAlert) -> NSApplication.ModalResponse {
+        guard !AppDelegate.isRunningTests, !isShowing else { return .cancel }
+        isShowing = true
+        defer { isShowing = false }
+        NSApp.activate(ignoringOtherApps: true)
+        return alert().runModal()
+    }
+}
+
 class AppShared: NSObject {
     public static func openPluginFolder(path: String? = nil) {
         let pluginDirectoryPath = PreferencesStore.shared.pluginDirectoryResolvedPath
@@ -187,9 +324,10 @@ class AppShared: NSObject {
         }
 
         PreferencesStore.shared.pluginDirectoryPath = url.path
+        delegate.pluginManager.warnedDirectoryURL = nil
         delegate.pluginManager.terminateAllPlugins()
         delegate.pluginManager.loadPlugins()
-        delegate.pluginManager.persistLatestSystemReport(reason: "plugin-folder-changed")
+        delegate.pluginManager.scheduleSystemReport(reason: "plugin-folder-changed")
     }
 
     public static func getPlugins() {
@@ -211,6 +349,7 @@ class AppShared: NSObject {
 
         defer {
             NSApp.setActivationPolicy(.regular)
+            PluginRepository.shared.refreshIfNeeded()
             delegate.repositoryWindowController?.showWindow(self)
             delegate.repositoryWindowController?.window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -266,23 +405,23 @@ class AppShared: NSObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    public static func runInTerminal(script: String, args: [String] = [], runInBackground: Bool = false, env: [String: String] = [:], runInBash: Bool, completionHandler: (() -> Void)? = nil) {
+    /// - Parameter literalArguments: See `buildTerminalCommand`.
+    public static func runInTerminal(script: String, args: [String] = [], runInBackground: Bool = false, env: [String: String] = [:], runInBash: Bool, literalArguments: Bool = false, completionHandler: (() -> Void)? = nil) {
         if runInBackground {
             DispatchQueue.global(qos: .userInitiated).async {
                 os_log("Executing script in background... \n%{public}@", log: Log.plugin, script)
                 do {
-                    try runScript(to: script, args: args, env: env, runInBash: runInBash)
-
-                    completionHandler?()
+                    try runScript(to: script, args: args, env: env, runInBash: runInBash, literalArguments: literalArguments)
                 } catch {
-                    guard let error = error as? ShellOutError else { return }
-                    os_log("Failed to execute script in background\n%{public}@", log: Log.plugin, type: .error, error.message)
+                    os_log("Failed to execute script in background\n%{public}@", log: Log.plugin, type: .error, (error as? ShellOutError)?.message ?? error.localizedDescription)
                 }
+                // A failed command has completed as well, so refresh=true still applies.
+                completionHandler?()
             }
             return
         }
 
-        let runInTerminalScript = buildTerminalCommand(script: script, args: args, env: env)
+        let runInTerminalScript = buildTerminalCommand(script: script, args: args, env: env, literalArguments: literalArguments)
         if PreferencesStore.shared.terminal == .Kitty {
             runInKitty(command: runInTerminalScript, completionHandler: completionHandler)
             return

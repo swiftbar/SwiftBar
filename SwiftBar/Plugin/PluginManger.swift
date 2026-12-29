@@ -194,6 +194,210 @@ func systemReportCandidateStatus(for fileURL: URL, makePluginExecutable: Bool, f
     return "loadable file plugin"
 }
 
+/// Compiled `.swiftbarignore` patterns. A pattern matches a file or folder by
+/// its name or by its path relative to the plugin folder:
+/// `*` and `?` stay inside one path component, `**` crosses folders, and a
+/// trailing `/` matches folders only.
+struct PluginIgnoreRules {
+    private struct Rule {
+        let expression: NSRegularExpression
+        let matchesFoldersOnly: Bool
+    }
+
+    private let rules: [Rule]
+
+    init(content: String?) {
+        rules = (content ?? "").components(separatedBy: .newlines).compactMap { line in
+            var pattern = line.trimmingCharacters(in: .whitespaces)
+            guard !pattern.isEmpty, !pattern.hasPrefix("#") else { return nil }
+            let matchesFoldersOnly = pattern.hasSuffix("/")
+            while pattern.hasSuffix("/") { pattern.removeLast() }
+            guard !pattern.isEmpty,
+                  let expression = try? NSRegularExpression(pattern: Self.regularExpression(for: pattern))
+            else { return nil }
+            return Rule(expression: expression, matchesFoldersOnly: matchesFoldersOnly)
+        }
+    }
+
+    private static func regularExpression(for pattern: String) -> String {
+        var result = "^"
+        var rest = Substring(pattern)
+        while let character = rest.first {
+            if rest.hasPrefix("**/") {
+                result += "(?:.*/)?" // any folder depth, including none
+                rest = rest.dropFirst(3)
+            } else if rest.hasPrefix("**") {
+                result += ".*"
+                rest = rest.dropFirst(2)
+            } else {
+                switch character {
+                case "*": result += "[^/]*"
+                case "?": result += "[^/]"
+                default: result += NSRegularExpression.escapedPattern(for: String(character))
+                }
+                rest = rest.dropFirst()
+            }
+        }
+        return result + "$"
+    }
+
+    func ignores(relativePath: String, isDirectory: Bool) -> Bool {
+        let name = (relativePath as NSString).lastPathComponent
+        return rules.contains { rule in
+            guard isDirectory || !rule.matchesFoldersOnly else { return false }
+            return [name, relativePath].contains { candidate in
+                rule.expression.firstMatch(in: candidate, range: NSRange(candidate.startIndex..., in: candidate)) != nil
+            }
+        }
+    }
+}
+
+struct PluginDiscovery {
+    let files: [URL]
+    /// Folders outside the plugin folder that are reached through symlinks.
+    let linkedDirectories: [URL]
+}
+
+/// Finds plugin candidates with a single traversal of the plugin folder.
+/// Ignored folders are not entered, and every real folder is visited once, so
+/// symlink cycles end. Symlinked folders are visited last: a file that is also
+/// reachable without a symlink keeps its direct path.
+func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, fileManager: FileManager = .default) -> PluginDiscovery {
+    let rootPath = rootURL.resolvingSymlinksInPath().path
+    var visitedPaths = Set<String>()
+    var symlinkedDirectories: [(url: URL, relativePath: String)] = []
+    var linkedDirectories: [URL] = []
+    var files: [URL] = []
+
+    func visit(directory: URL, relativePath: String) {
+        // Contents of a symlinked folder are only listed for the resolved URL.
+        let resolvedDirectory = directory.resolvingSymlinksInPath()
+        guard visitedPaths.insert(resolvedDirectory.path).inserted,
+              let entries = try? fileManager.contentsOfDirectory(at: resolvedDirectory, includingPropertiesForKeys: [.isSymbolicLinkKey], options: .skipsHiddenFiles)
+        else { return }
+
+        for entry in entries {
+            let name = entry.lastPathComponent
+            let entryRelativePath = relativePath.isEmpty ? name : "\(relativePath)/\(name)"
+            var isDirectory: ObjCBool = false
+            guard fileManager.fileExists(atPath: entry.path, isDirectory: &isDirectory),
+                  !ignoreRules.ignores(relativePath: entryRelativePath, isDirectory: isDirectory.boolValue)
+            else { continue }
+            let url = directory.appendingPathComponent(name, isDirectory: isDirectory.boolValue)
+
+            guard isDirectory.boolValue else {
+                // Exclude .json files (used for plugin variable storage)
+                if url.pathExtension.lowercased() != "json" {
+                    files.append(url)
+                }
+                continue
+            }
+            // Treat .swiftbar directories as packaged plugin files and skip their contents
+            if url.isSwiftBarPackage {
+                files.append(url)
+            } else if (try? entry.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                symlinkedDirectories.append((url, entryRelativePath))
+            } else {
+                visit(directory: url, relativePath: entryRelativePath)
+            }
+        }
+    }
+
+    visit(directory: rootURL, relativePath: "")
+    while !symlinkedDirectories.isEmpty {
+        let link = symlinkedDirectories.removeFirst()
+        let target = link.url.resolvingSymlinksInPath()
+        // A folder that contains the plugin folder is a cycle, not a plugin source.
+        guard target.path != "/", !"\(rootPath)/".hasPrefix("\(target.path)/") else { continue }
+        if !visitedPaths.contains(target.path), !target.path.hasPrefix("\(rootPath)/") {
+            linkedDirectories.append(target)
+        }
+        visit(directory: link.url, relativePath: link.relativePath)
+    }
+
+    // A `.swiftbar` symlink makes its resolved target an atomic package.
+    // Do not also load files reached through an in-tree target directory as
+    // standalone plugins, or the package entry point would execute twice.
+    let resolvedPackagePaths = files
+        .filter(\.isSwiftBarPackage)
+        .map { $0.resolvingSymlinksInPath().standardizedFileURL.path + "/" }
+
+    // Deduplicate files based on resolved paths.
+    var uniqueFiles: [URL] = []
+    var seenPaths = Set<String>()
+
+    for file in files {
+        let lexicalPath = file.standardizedFileURL.path
+        let resolvedPath = file.resolvingSymlinksInPath().standardizedFileURL.path
+        if resolvedPackagePaths.contains(where: { lexicalPath.hasPrefix($0) || resolvedPath.hasPrefix($0) }) {
+            continue
+        }
+        if !seenPaths.contains(resolvedPath) {
+            seenPaths.insert(resolvedPath)
+            uniqueFiles.append(file)
+        }
+    }
+
+    return PluginDiscovery(files: uniqueFiles, linkedDirectories: linkedDirectories)
+}
+
+/// File name an imported plugin gets, or nil when the URL does not name a plain file.
+/// `lastPathComponent` is percent-decoded, so an encoded separator shows up here.
+func importedPluginFileName(for url: URL) -> String? {
+    let name = url.lastPathComponent
+    guard !name.isEmpty, name != ".", name != "..",
+          !name.contains("/"), !name.unicodeScalars.contains("\0")
+    else { return nil }
+    return name
+}
+
+/// Keeps a download that started over https from being redirected to an unencrypted URL.
+final class PluginDownloadRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(_: URLSession, task: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        let startedSecure = task.originalRequest?.url?.scheme?.lowercased() == "https"
+        let staysSecure = request.url?.scheme?.lowercased() == "https"
+        completionHandler(startedSecure && !staysSecure ? nil : request)
+    }
+}
+
+/// Downloads a plugin file into a directory of its own, named after the URL.
+/// On success the caller owns the file's parent directory and must remove it.
+func downloadPluginFile(from url: URL, session: URLSession = .shared, temporaryDirectory: URL = FileManager.default.temporaryDirectory, completion: @escaping (Result<URL, PluginManager.ImportPluginError>) -> Void) {
+    guard let fileName = importedPluginFileName(for: url) else {
+        completion(.failure(.badURL))
+        return
+    }
+
+    let downloadTask = session.downloadTask(with: url) { fileURL, response, error in
+        guard let fileURL, let response = response as? HTTPURLResponse else {
+            os_log("Failed to download plugin from %{public}@ \n%{public}@", log: Log.plugin, type: .error, url.absoluteString, error?.localizedDescription ?? "no response")
+            completion(.failure(.badURL))
+            return
+        }
+        // An error or login page is not a plugin.
+        let isWebPage = ["text/html", "application/xhtml+xml"].contains(response.mimeType?.lowercased() ?? "")
+        guard (200 ..< 300).contains(response.statusCode), !isWebPage else {
+            os_log("Rejected plugin download from %{public}@ (status %{public}d, type %{public}@)", log: Log.plugin, type: .error, url.absoluteString, response.statusCode, response.mimeType ?? "unknown")
+            completion(.failure(.badResponse))
+            return
+        }
+
+        let directory = temporaryDirectory.appendingPathComponent("swiftbar-import-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let renamedDownloadURL = directory.appendingPathComponent(fileName)
+            try FileManager.default.moveItem(at: fileURL, to: renamedDownloadURL)
+            completion(.success(renamedDownloadURL))
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            os_log("Failed to prepare imported plugin from %{public}@ \n%{public}@", log: Log.plugin, type: .error, url.absoluteString, error.localizedDescription)
+            completion(.failure(.importFail))
+        }
+    }
+    downloadTask.delegate = PluginDownloadRedirectPolicy()
+    downloadTask.resume()
+}
+
 struct FilePluginSyncResult {
     let removedPluginIDs: Set<PluginID>
     let modifiedPluginIDs: Set<PluginID>
@@ -207,10 +411,11 @@ func syncFilePlugins(existingFilePlugins: [Plugin], freshFilePlugins: [URL], pre
     let existingPluginPaths = Set(existingFilePlugins.map { pluginSyncPath(for: $0) })
 
     // 1. Build fresh file state map from current disk contents
-    let freshFileStates = Dictionary(uniqueKeysWithValues: freshFilePlugins.compactMap { fileURL in
+    // Files reached through one `.swiftbar` path share a sync path; keep the first.
+    let freshFileStates = Dictionary(freshFilePlugins.compactMap { fileURL in
         let syncPath = pluginSyncPath(for: fileURL)
         return pluginFileState(for: fileURL, fileManager: fileManager).map { (syncPath, $0) }
-    })
+    }, uniquingKeysWith: { first, _ in first })
 
     // 2. Find removed plugins (present in existing but absent from fresh list)
     let removedPlugins = existingFilePlugins.filter { plugin in
@@ -257,28 +462,41 @@ func menuBarCreationOrder(_ plugins: [Plugin]) -> [Plugin] {
     }
 }
 
+/// Plugins as they appear in the menu bar from left to right. `position` is the
+/// horizontal position of a visible status item, or nil when it is not known;
+/// ties and unknown positions follow the alphabetical default order.
+func menuBarDisplayOrder(_ plugins: [Plugin], position: (Plugin) -> CGFloat?) -> [Plugin] {
+    let defaultOrder = Array(menuBarCreationOrder(plugins).reversed())
+    return defaultOrder.enumerated().sorted { first, second in
+        let firstPosition = position(first.element) ?? .greatestFiniteMagnitude
+        let secondPosition = position(second.element) ?? .greatestFiniteMagnitude
+        return firstPosition == secondPosition ? first.offset < second.offset : firstPosition < secondPosition
+    }.map(\.element)
+}
+
 func mergePluginsPreservingOrder(existingPlugins: [Plugin], removedPluginIDs: Set<PluginID>, reloadedFilePlugins: [Plugin], newShortcutPlugins: [ShortcutPlugin]) -> [Plugin] {
-    let reloadedPluginsBySyncPath = Dictionary(uniqueKeysWithValues: reloadedFilePlugins.map { (pluginSyncPath(for: $0), $0) })
-    let reloadedPluginSyncPaths = Set(reloadedFilePlugins.map { pluginSyncPath(for: $0) })
-    var consumedReloadedFiles = Set<String>()
+    let reloadedPluginsBySyncPath = Dictionary(grouping: reloadedFilePlugins, by: { pluginSyncPath(for: $0) })
+    var consumedReloadedPlugins = Set<ObjectIdentifier>()
     var mergedPlugins: [Plugin] = []
 
     // Only file-backed plugins (Executable/Streamable) are eligible for in-place replacement.
     for plugin in existingPlugins where !removedPluginIDs.contains(plugin.id) {
-        let syncPath = pluginSyncPath(for: plugin)
         guard (plugin.type == .Executable || plugin.type == .Streamable),
-              reloadedPluginSyncPaths.contains(syncPath),
-              let replacementPlugin = reloadedPluginsBySyncPath[syncPath]
+              let replacements = reloadedPluginsBySyncPath[pluginSyncPath(for: plugin)]
         else {
             mergedPlugins.append(plugin)
             continue
         }
 
+        // Several plugins can share a sync path: each replacement is used once,
+        // by the plugin with the same ID when there is one.
+        let available = replacements.filter { !consumedReloadedPlugins.contains(ObjectIdentifier($0)) }
+        guard let replacementPlugin = available.first(where: { $0.id == plugin.id }) ?? available.first else { continue }
         mergedPlugins.append(replacementPlugin)
-        consumedReloadedFiles.insert(syncPath)
+        consumedReloadedPlugins.insert(ObjectIdentifier(replacementPlugin))
     }
 
-    let appendedFilePlugins = reloadedFilePlugins.filter { !consumedReloadedFiles.contains(pluginSyncPath(for: $0)) }
+    let appendedFilePlugins = reloadedFilePlugins.filter { !consumedReloadedPlugins.contains(ObjectIdentifier($0)) }
     mergedPlugins.append(contentsOf: appendedFilePlugins)
     mergedPlugins.append(contentsOf: newShortcutPlugins)
 
@@ -305,8 +523,22 @@ class PluginManager: ObservableObject {
     @Published var shortcutPlugins: [ShortcutPlugin] = []
     var filePluginStates: [String: PluginFileState] = [:]
     var directoryChangeWorkItem: DispatchWorkItem?
+    private var firstPendingDirectoryChange: Date?
+    /// Symlinked folders found by the latest load, observed together with the plugin folder.
+    private var linkedPluginDirectories: [URL] = []
+    /// Polls for a plugin folder that is not available, for example on an unmounted disk.
+    private var missingDirectoryTimer: Timer?
+    var missingDirectoryCheckInterval: TimeInterval = 5
+    /// Plugin folder the user was already told has too many files.
+    var warnedDirectoryURL: URL?
+    var diagnosticsDirectoryURL: URL? = PluginManager.defaultDiagnosticsDirectoryURL
+    private let systemReportQueue = DispatchQueue(label: "com.ameba.SwiftBar.SystemReport", qos: .utility)
+    private var pendingSystemReportReason: String?
+    var systemReportDelay: TimeInterval = 1
     private var isUpdatingDefaultBarItemVisibility = false
     private static let directoryChangeDebounceInterval: TimeInterval = 0.5
+    /// Longest time steady writes in the plugin folder can postpone a reload.
+    private static let directoryChangeMaximumDelay: TimeInterval = 3
 
     var filePlugins: [Plugin] {
         plugins.filter { $0.type == .Streamable || $0.type == .Executable }
@@ -323,6 +555,12 @@ class PluginManager: ObservableObject {
     var menuBarItems: [PluginID: MenubarItem] = [:]
     var pluginDirectoryURL: URL? {
         prefs.pluginDirectoryResolvedURL
+    }
+
+    var isPluginDirectoryAvailable: Bool {
+        guard let path = pluginDirectoryURL?.path else { return false }
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     var ignoreFileContent: String? {
@@ -387,7 +625,7 @@ class PluginManager: ObservableObject {
         }
 
         updateDefaultBarItemVisibility()
-        persistLatestSystemReport(reason: "plugins-did-change")
+        scheduleSystemReport(reason: "plugins-did-change")
     }
 
     func updateDefaultBarItemVisibility() {
@@ -406,8 +644,10 @@ class PluginManager: ObservableObject {
             menuBarItems[plugin.id]?.barItem.isVisible == true
         }
 
-        shouldShowDefaultBarItem(hasVisiblePlugins: hasVisiblePlugins, stealthMode: prefs.stealthMode) ? barItem.show() : barItem.hide()
-        persistLatestSystemReport(reason: "default-bar-item-visibility")
+        // With no plugins at all the SwiftBar item stays, even in stealth mode, so
+        // the user keeps a way to reach the app.
+        shouldShowDefaultBarItem(hasVisiblePlugins: hasVisiblePlugins, stealthMode: prefs.stealthMode && !plugins.isEmpty) ? barItem.show() : barItem.hide()
+        scheduleSystemReport(reason: "default-bar-item-visibility")
     }
 
     func getPluginByNameOrID(identifier: String) -> Plugin? {
@@ -442,141 +682,14 @@ class PluginManager: ObservableObject {
     }
 
     func getPluginList() -> [URL] {
-        guard let url = pluginDirectoryURL else { return [] }
-        let fileManager = FileManager.default
-        var isDir: ObjCBool = false
-        guard fileManager.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
-            return []
+        discoverPlugins().files
+    }
+
+    private func discoverPlugins() -> PluginDiscovery {
+        guard let url = pluginDirectoryURL, isPluginDirectoryAvailable else {
+            return PluginDiscovery(files: [], linkedDirectories: [])
         }
-
-        // Track processed directories by their resolved paths to avoid duplicates
-        var processedDirs = Set<String>()
-
-        func filter(url: URL) -> (files: [URL], dirs: [URL]) {
-            guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-            else { return ([], []) }
-            var dirs: [URL] = []
-            var files: [URL] = []
-            for case let origURL as URL in enumerator {
-                let resolvedURL = origURL.resolvingSymlinksInPath()
-                var isDir: ObjCBool = false
-                guard fileManager.fileExists(atPath: resolvedURL.path, isDirectory: &isDir) else {
-                    continue
-                }
-                if isDir.boolValue {
-                    // Treat .swiftbar directories as packaged plugin files and skip their contents
-                    if origURL.isSwiftBarPackage {
-                        files.append(origURL)
-                        enumerator.skipDescendants()
-                        continue
-                    }
-                    // Only add directory if we haven't processed its resolved path yet
-                    if !processedDirs.contains(resolvedURL.path) {
-                        processedDirs.insert(resolvedURL.path)
-                        dirs.append(origURL)
-                    }
-                    continue
-                }
-                // Exclude .json files (used for plugin variable storage)
-                if origURL.pathExtension.lowercased() == "json" {
-                    continue
-                }
-                files.append(origURL)
-            }
-            return (files, dirs)
-        }
-
-        func filterFilesAndDirs(files: [URL], dirs: [URL], ignoreContent: String) -> (filteredFiles: [URL], filteredDirs: [URL]) {
-            let lines = ignoreContent.split(separator: "\n").map(String.init)
-            var ignorePatterns: [String] = []
-
-            for line in lines {
-                let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmedLine.isEmpty, !trimmedLine.starts(with: "#") {
-                    ignorePatterns.append(trimmedLine)
-                }
-            }
-
-            func shouldBeIgnored(url: URL, patterns: [String], baseURL: URL) -> Bool {
-                // Get relative path from plugin directory
-                let relativePath = url.path.replacingOccurrences(of: baseURL.path + "/", with: "")
-                let filename = url.lastPathComponent
-
-                for pattern in patterns {
-                    // Direct filename match
-                    if filename == pattern || relativePath == pattern {
-                        return true
-                    }
-
-                    // Convert glob pattern to regex
-                    let escapedPattern = NSRegularExpression.escapedPattern(for: pattern)
-                        .replacingOccurrences(of: "\\*\\*/", with: "(.*/)?") // ** matches any directory depth
-                        .replacingOccurrences(of: "\\*", with: "[^/]*") // * matches within directory
-                        .replacingOccurrences(of: "\\?", with: "[^/]") // ? matches single character
-
-                    // Try to match against both filename and relative path
-                    if let regex = try? NSRegularExpression(pattern: "^\(escapedPattern)$", options: []) {
-                        let filenameRange = NSRange(location: 0, length: filename.utf16.count)
-                        let pathRange = NSRange(location: 0, length: relativePath.utf16.count)
-
-                        if regex.firstMatch(in: filename, options: [], range: filenameRange) != nil ||
-                            regex.firstMatch(in: relativePath, options: [], range: pathRange) != nil
-                        {
-                            return true
-                        }
-                    }
-                }
-                return false
-            }
-
-            let filteredFiles = files.filter { !shouldBeIgnored(url: $0, patterns: ignorePatterns, baseURL: url) }
-            let filteredDirs = dirs.filter { !shouldBeIgnored(url: $0, patterns: ignorePatterns, baseURL: url) }
-
-            return (filteredFiles, filteredDirs)
-        }
-
-        var (files, dirs) = filter(url: url)
-        if let ignoreFileContent {
-            (files, dirs) = filterFilesAndDirs(files: files, dirs: dirs, ignoreContent: ignoreFileContent)
-        }
-
-        // Only process directories that weren't filtered out by ignore patterns
-        if !dirs.isEmpty {
-            for dir in dirs {
-                let (subFiles, subDirs) = filter(url: dir)
-                if let ignoreFileContent {
-                    let (filteredSubFiles, _) = filterFilesAndDirs(files: subFiles, dirs: subDirs, ignoreContent: ignoreFileContent)
-                    files.append(contentsOf: filteredSubFiles)
-                } else {
-                    files.append(contentsOf: subFiles)
-                }
-            }
-        }
-
-        // A `.swiftbar` symlink makes its resolved target an atomic package.
-        // Do not also load files reached through an in-tree target directory as
-        // standalone plugins, or the package entry point would execute twice.
-        let resolvedPackagePaths = files
-            .filter(\.isSwiftBarPackage)
-            .map { $0.resolvingSymlinksInPath().standardizedFileURL.path + "/" }
-
-        // Deduplicate files based on resolved paths.
-        var uniqueFiles: [URL] = []
-        var seenPaths = Set<String>()
-
-        for file in files {
-            let lexicalPath = file.standardizedFileURL.path
-            let resolvedPath = file.resolvingSymlinksInPath().standardizedFileURL.path
-            if resolvedPackagePaths.contains(where: { lexicalPath.hasPrefix($0) || resolvedPath.hasPrefix($0) }) {
-                continue
-            }
-            if !seenPaths.contains(resolvedPath) {
-                seenPaths.insert(resolvedPath)
-                uniqueFiles.append(file)
-            }
-        }
-
-        return uniqueFiles
+        return discoverPluginFiles(in: url, ignoreRules: PluginIgnoreRules(content: ignoreFileContent))
     }
 
     func getLoadablePluginList(from pluginCandidates: [URL]) -> [URL] {
@@ -592,8 +705,11 @@ class PluginManager: ObservableObject {
         }
     }
 
+    /// Creates the configured shortcut plugins that are not loaded yet.
+    /// Creating one runs its shortcut, so loaded plugins must not be created again.
     func loadShortcutPlugins() -> [ShortcutPlugin] {
-        prefs.shortcutsPlugins.map { ShortcutPlugin($0) }
+        let loadedIDs = Set(shortcutPlugins.map(\.id))
+        return prefs.shortcutsPlugins.filter { !loadedIDs.contains($0.id) }.map { ShortcutPlugin($0) }
     }
 
     func unloadPlugins(_ pluginsToUnload: [Plugin], clearDisabledState: Bool) {
@@ -612,15 +728,21 @@ class PluginManager: ObservableObject {
     }
 
     func loadPlugins() {
+        let discovery = discoverPlugins()
         #if !MAC_APP_STORE
-            if directoryObserver?.url != pluginDirectoryURL {
+            let linkedDirectories = discovery.linkedDirectories.sorted { $0.path < $1.path }
+            if directoryObserver?.url != pluginDirectoryURL || linkedPluginDirectories != linkedDirectories {
+                linkedPluginDirectories = linkedDirectories
                 configureDirectoryObserver()
             }
         #endif
-        let freshShortcutPlugins = loadShortcutPlugins()
-        let discoveredFilePlugins = getPluginList()
+        watchForMissingPluginDirectory()
+        let discoveredFilePlugins = discovery.files
         let freshFilePlugins = getLoadablePluginList(from: discoveredFilePlugins)
         guard discoveredFilePlugins.count < 50 else {
+            // Every change below the folder leads here, so ask once per folder.
+            guard warnedDirectoryURL != pluginDirectoryURL else { return }
+            warnedDirectoryURL = pluginDirectoryURL
             let alert = NSAlert()
             alert.messageText = Localizable.App.FolderHasToManyFilesMessage.localized
             alert.runModal()
@@ -628,24 +750,27 @@ class PluginManager: ObservableObject {
             AppShared.changePluginFolder()
             return
         }
-        guard !freshFilePlugins.isEmpty || !freshShortcutPlugins.isEmpty else {
-            plugins.removeAll()
-            shortcutPlugins.removeAll()
-            menuBarItems.removeAll()
+        let configuredShortcutIDs = Set(prefs.shortcutsPlugins.map(\.id))
+        guard !freshFilePlugins.isEmpty || !configuredShortcutIDs.isEmpty else {
+            // Ephemeral plugins do not come from the plugin folder and stay.
+            let unloadedPlugins = plugins.filter { $0.type != .Ephemeral }
+            if !unloadedPlugins.isEmpty {
+                unloadPlugins(unloadedPlugins, clearDisabledState: false)
+            }
             filePluginStates.removeAll()
             // Preserve the original escape hatch: if everything is gone, show SwiftBar
             // even in stealth mode so the user can recover.
-            barItem.show()
-            persistLatestSystemReport(reason: "no-loadable-plugins")
+            if plugins.isEmpty {
+                barItem.show()
+            }
+            scheduleSystemReport(reason: "no-loadable-plugins")
             return
         }
 
-        let newShortcutPlugins = freshShortcutPlugins.filter { plugin in
-            !plugins.contains(where: { $0.id == plugin.id })
-        }
+        let newShortcutPlugins = loadShortcutPlugins()
 
         let removedShortcutPlugins = shortcutPlugins.filter { plugin in
-            !freshShortcutPlugins.contains(where: { $0.id == plugin.id })
+            !configuredShortcutIDs.contains(plugin.id)
         }
 
         let fileSyncResult = syncFilePlugins(
@@ -658,6 +783,11 @@ class PluginManager: ObservableObject {
 
         let removedFilePlugins = filePlugins.filter { fileSyncResult.removedPluginIDs.contains($0.id) }
         let modifiedFilePlugins = filePlugins.filter { fileSyncResult.modifiedPluginIDs.contains($0.id) }
+        filePluginStates = fileSyncResult.freshFileStates
+
+        guard !removedFilePlugins.isEmpty || !modifiedFilePlugins.isEmpty || !fileSyncResult.loadedPlugins.isEmpty ||
+            !newShortcutPlugins.isEmpty || !removedShortcutPlugins.isEmpty
+        else { return }
 
         for plugin in modifiedFilePlugins {
             plugin.terminate()
@@ -666,7 +796,10 @@ class PluginManager: ObservableObject {
         for plugin in removedFilePlugins + removedShortcutPlugins {
             plugin.terminate()
             menuBarItems.removeValue(forKey: plugin.id)
-            prefs.disabledPlugins.removeAll(where: { $0 == plugin.id })
+            // Files of an unavailable folder are not deleted plugins.
+            if plugin.type == .Shortcut || isPluginDirectoryAvailable {
+                prefs.disabledPlugins.removeAll(where: { $0 == plugin.id })
+            }
         }
 
         let removedPluginIDs = fileSyncResult.removedPluginIDs.union(removedShortcutPlugins.map(\.id))
@@ -676,8 +809,7 @@ class PluginManager: ObservableObject {
             reloadedFilePlugins: fileSyncResult.loadedPlugins,
             newShortcutPlugins: newShortcutPlugins
         )
-        filePluginStates = fileSyncResult.freshFileStates
-        persistLatestSystemReport(reason: "load-plugins")
+        scheduleSystemReport(reason: "load-plugins")
     }
 
     func loadPlugin(fileURL: URL) -> Plugin? {
@@ -722,9 +854,13 @@ class PluginManager: ObservableObject {
         menuBarItems.values.forEach { $0.updateMenu(content: $0.plugin?.content) }
     }
 
-    func refreshPlugin(with index: Int, reason: PluginRefreshReason) {
-        guard plugins.indices.contains(index) else { return }
-        plugins[index].refresh(reason: reason)
+    /// Plugin at a zero-based position among the plugins visible in the menu bar, from the left.
+    func getPlugin(atMenuBarIndex index: Int) -> Plugin? {
+        let visiblePlugins = enabledPlugins.filter { menuBarItems[$0.id]?.barItem.isVisible == true }
+        let orderedPlugins = menuBarDisplayOrder(visiblePlugins) { plugin in
+            self.menuBarItems[plugin.id]?.barItem.button?.window?.frame.minX
+        }
+        return orderedPlugins.indices.contains(index) ? orderedPlugins[index] : nil
     }
 
     func addShortcutPlugin(plugin: PersistentShortcutPlugin) {
@@ -737,22 +873,30 @@ class PluginManager: ObservableObject {
         loadPlugins()
     }
 
-    func setEphemeralPlugin(pluginId: PluginID, content: String, exitAfter: Double = 0) {
+    /// - Parameter isFromLink: The content came through a swiftbar:// link, so
+    ///   its commands need the user's consent and it gets no global hotkeys.
+    func setEphemeralPlugin(pluginId: PluginID, content: String, exitAfter: Double = 0, isFromLink: Bool = false) {
         if let plugin = ephemeralPlugins.first(where: { $0.id == pluginId }) {
             guard !content.isEmpty else {
                 plugins.removeAll(where: { $0.id == pluginId && $0.type == .Ephemeral })
                 return
             }
+            plugin.isFromLink = isFromLink
             plugin.content = content
             plugin.updateInterval = exitAfter
             return
         }
 
-        plugins.append(EphemeralPlugin(id: pluginId, content: content, exitAfter: exitAfter))
+        // Empty content removes a plugin; there is nothing to remove.
+        guard !content.isEmpty else { return }
+        let plugin = EphemeralPlugin(id: pluginId, content: content, exitAfter: exitAfter)
+        plugin.isFromLink = isFromLink
+        plugins.append(plugin)
     }
 
     enum ImportPluginError: Error {
         case badURL
+        case badResponse
         case importFail
     }
 
@@ -762,7 +906,12 @@ class PluginManager: ObservableObject {
             return
         }
 
-        let targetURL = pluginDirectoryURL.appendingPathComponent(sourceURL.lastPathComponent)
+        guard let fileName = importedPluginFileName(for: sourceURL) else {
+            completionHandler?(.failure(.badURL))
+            return
+        }
+
+        let targetURL = pluginDirectoryURL.appendingPathComponent(fileName)
         if sourceURL.resolvingSymlinksInPath().path == targetURL.resolvingSymlinksInPath().path {
             completionHandler?(.success(true))
             return
@@ -782,7 +931,9 @@ class PluginManager: ObservableObject {
             }
 
             if !isDirectory.boolValue {
-                try runScript(to: "chmod", args: ["+x", "\(targetURL.path.escaped())"])
+                let attributes = try FileManager.default.attributesOfItem(atPath: targetURL.path)
+                let permissions = (attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
+                try FileManager.default.setAttributes([.posixPermissions: permissions | 0o111], ofItemAtPath: targetURL.path)
             }
 
             completionHandler?(.success(true))
@@ -792,6 +943,7 @@ class PluginManager: ObservableObject {
         }
     }
 
+    /// The completion handler is called on the main thread for downloads.
     func importPlugin(from url: URL, completionHandler: ((Result<Any, ImportPluginError>) -> Void)? = nil) {
         os_log("Starting plugin import from %{public}@", log: Log.plugin, url.absoluteString)
         if url.isFileURL {
@@ -806,25 +958,17 @@ class PluginManager: ObservableObject {
             return
         }
 
-        let downloadTask = URLSession.shared.downloadTask(with: url) { fileURL, _, _ in
-            guard let fileURL else {
-                completionHandler?(.failure(.badURL))
-                return
-            }
-
-            let renamedDownloadURL = fileURL.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent)
-            do {
-                if FileManager.default.fileExists(atPath: renamedDownloadURL.path) {
-                    try FileManager.default.removeItem(at: renamedDownloadURL)
+        downloadPluginFile(from: url) { result in
+            DispatchQueue.main.async {
+                switch result {
+                case let .success(downloadedFileURL):
+                    self.installImportedPlugin(from: downloadedFileURL, moveItem: true, completionHandler: completionHandler)
+                    try? FileManager.default.removeItem(at: downloadedFileURL.deletingLastPathComponent())
+                case let .failure(error):
+                    completionHandler?(.failure(error))
                 }
-                try FileManager.default.moveItem(at: fileURL, to: renamedDownloadURL)
-                self.installImportedPlugin(from: renamedDownloadURL, moveItem: true, completionHandler: completionHandler)
-            } catch {
-                completionHandler?(.failure(.importFail))
-                os_log("Failed to prepare imported plugin from %{public}@ \n%{public}@", log: Log.plugin, type: .error, url.absoluteString, error.localizedDescription)
             }
         }
-        downloadTask.resume()
     }
 
     #if !MAC_APP_STORE
@@ -835,9 +979,12 @@ class PluginManager: ObservableObject {
             }
 
             do {
-                directoryObserver = try DirectoryObserver(url: url, block: { [weak self] in
-                    self?.directoryChanged()
-                })
+                directoryObserver = try DirectoryObserver(url: url, linkedURLs: linkedPluginDirectories) { [weak self] changedPaths in
+                    DispatchQueue.main.async {
+                        guard let self, !self.isWithinLoadedPackages(changedPaths) else { return }
+                        self.directoryChanged()
+                    }
+                }
             } catch {
                 directoryObserver = nil
                 os_log("Failed to configure plugin directory observer: %{public}@",
@@ -846,20 +993,139 @@ class PluginManager: ObservableObject {
         }
     #endif
 
+    /// A packaged plugin may keep its own files inside its bundle. Reloading it
+    /// for those writes would run it again, and so never end.
+    func isWithinLoadedPackages(_ paths: [String]) -> Bool {
+        let packagePaths = plugins.compactMap { ($0 as? PackagedPlugin)?.id }
+        guard !paths.isEmpty, !packagePaths.isEmpty else { return false }
+        return paths.allSatisfy { path in
+            let resolvedPath = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            return packagePaths.contains { resolvedPath == $0 || resolvedPath.hasPrefix("\($0)/") }
+        }
+    }
+
     func directoryChanged() {
         directoryChangeWorkItem?.cancel()
 
         let workItem = DispatchWorkItem { [weak self] in
+            self?.firstPendingDirectoryChange = nil
             self?.loadPlugins()
         }
 
         directoryChangeWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.directoryChangeDebounceInterval, execute: workItem)
+        let firstChange = firstPendingDirectoryChange ?? Date()
+        firstPendingDirectoryChange = firstChange
+        let remainingDelay = Self.directoryChangeMaximumDelay - Date().timeIntervalSince(firstChange)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, min(Self.directoryChangeDebounceInterval, remainingDelay)), execute: workItem)
+    }
+
+    /// Loads the plugins once an unavailable plugin folder is back.
+    private func watchForMissingPluginDirectory() {
+        guard pluginDirectoryURL != nil, !isPluginDirectoryAvailable else {
+            missingDirectoryTimer?.invalidate()
+            missingDirectoryTimer = nil
+            return
+        }
+        #if !MAC_APP_STORE
+            // Observe the folder anew when it is back: it may be on another volume.
+            directoryObserver = nil
+        #endif
+        guard missingDirectoryTimer == nil else { return }
+        let timer = Timer(timeInterval: missingDirectoryCheckInterval, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            guard self.isPluginDirectoryAvailable || self.pluginDirectoryURL == nil else { return }
+            self.loadPlugins()
+        }
+        missingDirectoryTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func showNotification(plugin: Plugin, title: String?, subtitle: String?, body: String?, href: String?, commandParams: String?, silent: Bool = false) {
+        let content = Self.notificationContent(plugin: plugin, title: title, subtitle: subtitle, body: body,
+                                               href: href, commandParams: commandParams, silent: silent)
+
+        let uuidString = UUID().uuidString
+        let request = UNNotificationRequest(identifier: uuidString,
+                                            content: content, trigger: nil)
+
+        let notificationCenter = UNUserNotificationCenter.current()
+        // A request added before the user answers the first permission prompt is lost.
+        notificationCenter.requestAuthorization(options: [.alert, .sound]) { granted, error in
+            guard granted else {
+                os_log("Notification not shown, permission is missing: %{public}@", log: Log.plugin, type: .info, error?.localizedDescription ?? "denied")
+                return
+            }
+            notificationCenter.add(request)
+        }
     }
 }
 
+// Report formatting used from any thread, so it is independent of the manager.
+
+private func boolString(_ value: Bool) -> String {
+    value ? "yes" : "no"
+}
+
+private func stringValue(_ value: String?) -> String {
+    guard let value,
+          !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else {
+        return "none"
+    }
+
+    return value
+}
+
+private func dateString(_ date: Date?) -> String {
+    guard let date else {
+        return "never"
+    }
+
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.string(from: date)
+}
+
+private func byteCountString(for url: URL) -> String {
+    guard let state = pluginFileState(for: url) else {
+        return "unknown"
+    }
+
+    return ByteCountFormatter.string(fromByteCount: Int64(state.size), countStyle: .file)
+}
+
+private func fileExistsDescription(for url: URL) -> String {
+    var isDirectory: ObjCBool = false
+    let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+    guard exists else {
+        return "missing"
+    }
+
+    return isDirectory.boolValue ? "directory" : "file"
+}
+
+private func contentStateDescription(lastState: PluginState, content: String?) -> String {
+    if lastState == .Loading {
+        return "loading"
+    }
+
+    guard let content else {
+        return "nil"
+    }
+
+    let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+        return "empty"
+    }
+
+    return "non-empty (\(trimmed.count) chars)"
+}
+
 extension PluginManager {
-    private var diagnosticsDirectoryURL: URL? {
+    private static var defaultDiagnosticsDirectoryURL: URL? {
         guard let appName = Bundle.main.infoDictionary?[kCFBundleNameKey as String] as? String,
               let applicationSupportURL = try? FileManager.default.url(for: .applicationSupportDirectory,
                                                                        in: .userDomainMask,
@@ -892,30 +1158,6 @@ extension PluginManager {
         return diagnosticsDirectoryURL.appendingPathComponent("latest-system-report.txt")
     }
 
-    private func boolString(_ value: Bool) -> String {
-        value ? "yes" : "no"
-    }
-
-    private func stringValue(_ value: String?) -> String {
-        guard let value,
-              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            return "none"
-        }
-
-        return value
-    }
-
-    private func dateString(_ date: Date?) -> String {
-        guard let date else {
-            return "never"
-        }
-
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
-    }
-
     private func activationPolicyString() -> String {
         switch NSApp.activationPolicy() {
         case .regular:
@@ -929,37 +1171,16 @@ extension PluginManager {
         }
     }
 
-    private func byteCountString(for url: URL) -> String {
-        guard let state = pluginFileState(for: url) else {
-            return "unknown"
-        }
-
-        return ByteCountFormatter.string(fromByteCount: Int64(state.size), countStyle: .file)
-    }
-
-    private func fileExistsDescription(for url: URL) -> String {
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-        guard exists else {
-            return "missing"
-        }
-
-        return isDirectory.boolValue ? "directory" : "file"
-    }
-
     private func isSymbolicLink(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) ?? false
     }
 
-    private func quarantineAttribute(for url: URL) -> String? {
-        guard let output = try? runScript(to: "/usr/bin/xattr",
-                                          args: ["-p", "com.apple.quarantine", url.path],
-                                          runInBash: false).out
-        else {
+    func quarantineAttribute(for url: URL) -> String? {
+        guard let data = try? url.extendedAttribute(forName: "com.apple.quarantine") else {
             return nil
         }
 
-        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
@@ -980,39 +1201,72 @@ extension PluginManager {
         return String(preview.prefix(500)) + "…"
     }
 
-    private func contentStateDescription(for plugin: Plugin) -> String {
-        if plugin.lastState == .Loading {
-            return "loading"
-        }
-
-        guard let content = plugin.content else {
-            return "nil"
-        }
-
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return "empty"
-        }
-
-        return "non-empty (\(trimmed.count) chars)"
+    func currentSystemReport(reason: String = "manual") -> String {
+        onPluginMain { prepareSystemReport(reason: reason) }()
     }
 
-    func currentSystemReport(reason: String = "manual") -> String {
-        if !Thread.isMainThread {
-            return DispatchQueue.main.sync {
-                currentSystemReport(reason: reason)
-            }
-        }
+    /// Main-thread state of one plugin, captured for a report built elsewhere.
+    private struct PluginReportEntry {
+        let name: String
+        let id: PluginID
+        let type: PluginType
+        let enabled: Bool
+        let file: String
+        let isMenuItemVisible: Bool
+        let autosaveName: String?
+        let lastState: PluginState
+        let lastRefreshReason: PluginRefreshReason
+        let lastUpdated: Date?
+        let updateInterval: Double
+        let content: String?
+        let error: String
+        let metadataLines: [String]
+    }
 
+    private func reportEntry(for plugin: Plugin) -> PluginReportEntry {
+        let menuBarItem = menuBarItems[plugin.id]
+        let metadata = plugin.metadata
+        return PluginReportEntry(
+            name: plugin.name,
+            id: plugin.id,
+            type: plugin.type,
+            enabled: plugin.enabled,
+            file: plugin.file,
+            isMenuItemVisible: menuBarItem?.barItem.isVisible == true,
+            autosaveName: menuBarItem?.barItem.autosaveName,
+            lastState: plugin.lastState,
+            lastRefreshReason: plugin.lastRefreshReason,
+            lastUpdated: plugin.lastUpdated,
+            updateInterval: plugin.updateInterval,
+            content: plugin.content,
+            error: errorPreview(plugin.error),
+            metadataLines: [
+                "  metadata type: \(metadata?.type.rawValue ?? "none")",
+                "  metadata alwaysVisible: \(boolString(metadata?.alwaysVisible == true))",
+                "  metadata refreshOnOpen: \(boolString(metadata?.refreshOnOpen == true))",
+                "  metadata collapseOnClose: \(boolString(metadata?.collapseOnClose == true))",
+                "  metadata runInBash: \(boolString(metadata?.shouldRunInBash ?? true))",
+                "  metadata persistentWebView: \(boolString(metadata?.persistentWebView == true))",
+                "  metadata schedule: \(stringValue(metadata?.schedule))",
+                "  metadata variables: \(metadata?.variables.count ?? 0)",
+            ]
+        )
+    }
+
+    /// Captures the state owned by the main thread and returns the rest of the
+    /// work, which reads the disk and can run on any thread.
+    private func prepareSystemReport(reason: String) -> () -> String {
+        dispatchPrecondition(condition: .onQueue(.main))
         let bundleURL = Bundle.main.bundleURL
         let resolvedBundleURL = bundleURL.resolvingSymlinksInPath()
-        let pluginDirectoryURL = prefs.pluginDirectoryResolvedURL
-        let discoveredPluginCandidates = getPluginList()
-        let statusItemEntries = statusItemPersistenceEntries(in: UserDefaults.standard.dictionaryRepresentation())
+        let pluginDirectoryURL = self.pluginDirectoryURL
         let runningMenuBarManagers = knownMenuBarManagerMatches(in: NSWorkspace.shared.runningApplications.compactMap(\.localizedName))
         let reportPath = latestSystemReportURL()?.path ?? "unavailable"
+        let makePluginExecutable = prefs.makePluginExecutable
+        let entries = plugins.map(reportEntry(for:)).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let isBarItemVisible = barItem.barItem.isVisible
 
-        var lines: [String] = [
+        let headerLines: [String] = [
             "SwiftBar System Report",
             "Generated: \(dateString(Date()))",
             "Reason: \(reason)",
@@ -1053,95 +1307,125 @@ extension PluginManager {
             "== Status Item Persistence ==",
         ]
 
-        if statusItemEntries.isEmpty {
-            lines.append("No NSStatusItem persistence keys found.")
-        } else {
-            lines.append(contentsOf: statusItemEntries.map { "- \($0)" })
-        }
-        if let controlCenterVisibilityLine = controlCenterVisibilityReportLine() {
-            lines.append(controlCenterVisibilityLine)
-        }
+        return {
+            var lines = headerLines
+            let ignoreContent = pluginDirectoryURL.flatMap { try? String(contentsOf: $0.appendingPathComponent(".swiftbarignore")) }
+            let discoveredPluginCandidates = pluginDirectoryURL.map {
+                discoverPluginFiles(in: $0, ignoreRules: PluginIgnoreRules(content: ignoreContent)).files
+            } ?? []
+            let statusItemEntries = statusItemPersistenceEntries(in: UserDefaults.standard.dictionaryRepresentation())
 
-        lines.append("")
-        lines.append("== Plugin Directory Candidates ==")
-
-        if discoveredPluginCandidates.isEmpty {
-            lines.append("No plugin candidates discovered.")
-        } else {
-            for candidate in discoveredPluginCandidates.sorted(by: { $0.path < $1.path }) {
-                let resolvedPath = candidate.resolvingSymlinksInPath().path
-                let status = systemReportCandidateStatus(for: candidate, makePluginExecutable: prefs.makePluginExecutable)
-                let executable = candidate.isSwiftBarPackage ? "n/a" : boolString(FileManager.default.isExecutableFile(atPath: candidate.path))
-                lines.append("- \(candidate.path)")
-                lines.append("  resolved: \(resolvedPath)")
-                lines.append("  status: \(status)")
-                lines.append("  exists: \(fileExistsDescription(for: candidate))")
-                lines.append("  executable: \(executable)")
-                lines.append("  size: \(byteCountString(for: candidate))")
+            if statusItemEntries.isEmpty {
+                lines.append("No NSStatusItem persistence keys found.")
+            } else {
+                lines.append(contentsOf: statusItemEntries.map { "- \($0)" })
             }
-        }
-
-        lines.append("")
-        lines.append("== Runtime Plugins ==")
-        lines.append("Loaded Plugins: \(plugins.count)")
-        lines.append("Enabled Plugins: \(enabledPlugins.count)")
-        lines.append("Fallback SwiftBar Item Requested Visible: \(boolString(barItem.barItem.isVisible))")
-
-        if plugins.isEmpty {
-            lines.append("No runtime plugins loaded.")
-        } else {
-            for plugin in plugins.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) {
-                let menuBarItem = menuBarItems[plugin.id]
-                let pluginFileURL = URL(fileURLWithPath: plugin.file)
-                let metadata = plugin.metadata
-                lines.append("- \(plugin.name)")
-                lines.append("  id: \(plugin.id)")
-                lines.append("  type: \(plugin.type.rawValue)")
-                lines.append("  enabled: \(boolString(plugin.enabled))")
-                lines.append("  file: \(plugin.file)")
-                lines.append("  resolved file: \(pluginFileURL.resolvingSymlinksInPath().path)")
-                lines.append("  file exists: \(fileExistsDescription(for: pluginFileURL))")
-                lines.append("  menu item requested visible: \(boolString(menuBarItem?.barItem.isVisible == true))")
-                lines.append("  autosave name: \(stringValue(menuBarItem?.barItem.autosaveName))")
-                lines.append("  last state: \(String(describing: plugin.lastState))")
-                lines.append("  last refresh reason: \(plugin.lastRefreshReason.rawValue)")
-                lines.append("  last updated: \(dateString(plugin.lastUpdated))")
-                lines.append("  update interval: \(plugin.updateInterval)")
-                lines.append("  content state: \(contentStateDescription(for: plugin))")
-                lines.append("  error: \(errorPreview(plugin.error))")
-                lines.append("  metadata type: \(metadata?.type.rawValue ?? "none")")
-                lines.append("  metadata alwaysVisible: \(boolString(metadata?.alwaysVisible == true))")
-                lines.append("  metadata refreshOnOpen: \(boolString(metadata?.refreshOnOpen == true))")
-                lines.append("  metadata collapseOnClose: \(boolString(metadata?.collapseOnClose == true))")
-                lines.append("  metadata runInBash: \(boolString(metadata?.shouldRunInBash ?? true))")
-                lines.append("  metadata persistentWebView: \(boolString(metadata?.persistentWebView == true))")
-                lines.append("  metadata schedule: \(stringValue(metadata?.schedule))")
-                lines.append("  metadata variables: \(metadata?.variables.count ?? 0)")
+            if let controlCenterVisibilityLine = controlCenterVisibilityReportLine() {
+                lines.append(controlCenterVisibilityLine)
             }
-        }
 
-        if let ignoreFileContent, !ignoreFileContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             lines.append("")
-            lines.append("== .swiftbarignore ==")
-            lines.append(ignoreFileContent)
+            lines.append("== Plugin Directory Candidates ==")
+
+            if discoveredPluginCandidates.isEmpty {
+                lines.append("No plugin candidates discovered.")
+            } else {
+                for candidate in discoveredPluginCandidates.sorted(by: { $0.path < $1.path }) {
+                    let resolvedPath = candidate.resolvingSymlinksInPath().path
+                    let status = systemReportCandidateStatus(for: candidate, makePluginExecutable: makePluginExecutable)
+                    let executable = candidate.isSwiftBarPackage ? "n/a" : boolString(FileManager.default.isExecutableFile(atPath: candidate.path))
+                    lines.append("- \(candidate.path)")
+                    lines.append("  resolved: \(resolvedPath)")
+                    lines.append("  status: \(status)")
+                    lines.append("  exists: \(fileExistsDescription(for: candidate))")
+                    lines.append("  executable: \(executable)")
+                    lines.append("  size: \(byteCountString(for: candidate))")
+                }
+            }
+
+            lines.append("")
+            lines.append("== Runtime Plugins ==")
+            lines.append("Loaded Plugins: \(entries.count)")
+            lines.append("Enabled Plugins: \(entries.filter(\.enabled).count)")
+            lines.append("Fallback SwiftBar Item Requested Visible: \(boolString(isBarItemVisible))")
+
+            if entries.isEmpty {
+                lines.append("No runtime plugins loaded.")
+            } else {
+                for entry in entries {
+                    let pluginFileURL = URL(fileURLWithPath: entry.file)
+                    lines.append("- \(entry.name)")
+                    lines.append("  id: \(entry.id)")
+                    lines.append("  type: \(entry.type.rawValue)")
+                    lines.append("  enabled: \(boolString(entry.enabled))")
+                    lines.append("  file: \(entry.file)")
+                    lines.append("  resolved file: \(pluginFileURL.resolvingSymlinksInPath().path)")
+                    lines.append("  file exists: \(fileExistsDescription(for: pluginFileURL))")
+                    lines.append("  menu item requested visible: \(boolString(entry.isMenuItemVisible))")
+                    lines.append("  autosave name: \(stringValue(entry.autosaveName))")
+                    lines.append("  last state: \(String(describing: entry.lastState))")
+                    lines.append("  last refresh reason: \(entry.lastRefreshReason.rawValue)")
+                    lines.append("  last updated: \(dateString(entry.lastUpdated))")
+                    lines.append("  update interval: \(entry.updateInterval)")
+                    lines.append("  content state: \(contentStateDescription(lastState: entry.lastState, content: entry.content))")
+                    lines.append("  error: \(entry.error)")
+                    lines.append(contentsOf: entry.metadataLines)
+                }
+            }
+
+            if let ignoreContent, !ignoreContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lines.append("")
+                lines.append("== .swiftbarignore ==")
+                lines.append(ignoreContent)
+            }
+
+            return lines.joined(separator: "\n")
+        }
+    }
+
+    /// Rebuilds the saved report soon, once for a burst of events. The disk work
+    /// stays off the main thread.
+    func scheduleSystemReport(reason: String) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in
+                self?.scheduleSystemReport(reason: reason)
+            }
+            return
         }
 
-        return lines.joined(separator: "\n")
+        let isScheduled = pendingSystemReportReason != nil
+        pendingSystemReportReason = reason
+        guard !isScheduled else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + systemReportDelay) { [weak self] in
+            // An explicit request may have saved a newer report in the meantime.
+            guard let self, let reason = self.pendingSystemReportReason else { return }
+            self.pendingSystemReportReason = nil
+            let buildReport = self.prepareSystemReport(reason: reason)
+            let reportURL = self.latestSystemReportURL(createDirectory: true)
+            // Captures no manager: its status items must be released on main.
+            self.systemReportQueue.async {
+                Self.writeSystemReport(buildReport(), to: reportURL)
+            }
+        }
+    }
+
+    /// Builds and saves the report before returning. Only for an explicit user
+    /// request; everything else uses `scheduleSystemReport`.
+    @discardableResult
+    func persistLatestSystemReport(reason: String = "manual") -> URL? {
+        let buildReport: () -> String = onPluginMain {
+            pendingSystemReportReason = nil
+            return prepareSystemReport(reason: reason)
+        }
+        let reportURL = latestSystemReportURL(createDirectory: true)
+        return systemReportQueue.sync { Self.writeSystemReport(buildReport(), to: reportURL) }
     }
 
     @discardableResult
-    func persistLatestSystemReport(reason: String = "manual") -> URL? {
-        if !Thread.isMainThread {
-            return DispatchQueue.main.sync {
-                persistLatestSystemReport(reason: reason)
-            }
-        }
-
-        guard let reportURL = latestSystemReportURL(createDirectory: true) else {
+    private static func writeSystemReport(_ report: String, to reportURL: URL?) -> URL? {
+        guard let reportURL else {
             return nil
         }
-
-        let report = currentSystemReport(reason: reason)
 
         do {
             try report.write(to: reportURL, atomically: true, encoding: .utf8)
@@ -1186,7 +1470,7 @@ extension PluginManager {
         NSWorkspace.shared.open(reportURL)
     }
 
-    func showNotification(plugin: Plugin, title: String?, subtitle: String?, body: String?, href: String?, commandParams: String?, silent: Bool = false) {
+    static func notificationContent(plugin: Plugin, title: String?, subtitle: String?, body: String?, href: String?, commandParams: String?, silent: Bool) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = title ?? ""
         content.subtitle = subtitle ?? ""
@@ -1196,23 +1480,13 @@ extension PluginManager {
 
         content.userInfo[SystemNotificationName.pluginID] = plugin.id
 
-        if let urlString = href,
-           let url = URL(string: urlString), url.host != nil, url.scheme != nil
-        {
-            content.userInfo[SystemNotificationName.url] = urlString
+        if let href, let url = linkTargetURL(href) {
+            content.userInfo[SystemNotificationName.url] = url.absoluteString
         }
 
         if let commandParams {
             content.userInfo[SystemNotificationName.command] = commandParams
         }
-
-        let uuidString = UUID().uuidString
-        let request = UNNotificationRequest(identifier: uuidString,
-                                            content: content, trigger: nil)
-
-        let notificationCenter = UNUserNotificationCenter.current()
-        notificationCenter.requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        notificationCenter.delegate = delegate
-        notificationCenter.add(request)
+        return content
     }
 }

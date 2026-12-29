@@ -1502,12 +1502,26 @@ extension MenubarItem {
         hotKeys.removeAll()
     }
 
+    private var isPluginFromLink: Bool {
+        (plugin as? EphemeralPlugin)?.isFromLink == true
+    }
+
+    /// Content that came through a link must not claim system-wide shortcuts.
+    private var allowsGlobalHotKeys: Bool {
+        !isPluginFromLink
+    }
+
+    /// Commands of link-created content run only with the user's consent.
+    private func isCommandAllowed(_ command: LinkCommand) -> Bool {
+        !isPluginFromLink || LinkCommandApproval.shared.isAllowed(command)
+    }
+
     /// Registering a hotkey is a system-wide operation, so unchanged shortcuts
     /// keep their registration and only have their action replaced.
     private func syncHotKeys() {
         var shortcuts: [(keyCombo: KeyCombo, action: () -> Void)] = []
 
-        if let title = titleLines.first, let kc = MenuLineParameters(line: title).shortcut {
+        if allowsGlobalHotKeys, let title = titleLines.first, let kc = MenuLineParameters(line: title).shortcut {
             shortcuts.append((kc, { [weak self] in
                 self?.hotkeyTrigger = true
                 self?.barItem.button?.performClick(nil)
@@ -1533,7 +1547,7 @@ extension MenubarItem {
         if let params = item.representedObject as? MenuLineParameters {
             applyShortcut(for: item, params: params)
 
-            if let kc = params.shortcut {
+            if allowsGlobalHotKeys, let kc = params.shortcut {
                 shortcuts.append((kc, {
                     guard let action = item.action else { return }
                     NSApp.sendAction(action, to: item.target, from: item)
@@ -2257,7 +2271,7 @@ extension MenubarItem {
             }
         }
 
-        if actions.contains(.href), let url = params.href?.getURL() {
+        if actions.contains(.href), let href = params.href, let url = isPluginFromLink ? linkTargetURL(href) : href.getURL() {
             if params.webView {
                 showWebPopover(
                     url: url,
@@ -2272,9 +2286,9 @@ extension MenubarItem {
             out = true
         }
 
-        if let bash = params.bash {
+        if let bash = params.bash, isCommandAllowed(LinkCommand(kind: .bash, command: bash, arguments: params.bashParams)) {
             AppShared.runInTerminal(script: bash, args: params.bashParams, runInBackground: !params.terminal,
-                                    env: plugin?.env ?? [:], runInBash: plugin?.metadata?.shouldRunInBash ?? true)
+                                    env: plugin?.env ?? [:], runInBash: plugin?.metadata?.shouldRunInBash ?? true, literalArguments: isPluginFromLink)
             {
                 if params.refresh {
                     requestRefreshIfNeeded()
@@ -2283,7 +2297,7 @@ extension MenubarItem {
             out = true
         }
 
-        if let stdinInput = params.stdin {
+        if let stdinInput = params.stdin, isCommandAllowed(LinkCommand(kind: .stdin, command: stdinInput, arguments: [])) {
             guard let plugin else {
                 os_log("No plugin available to handle stdin input", log: Log.plugin, type: .error)
                 return out

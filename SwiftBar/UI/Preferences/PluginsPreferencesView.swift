@@ -6,44 +6,54 @@ struct PluginsPreferencesView: View {
 
     var body: some View {
         VStack {
-            if pluginManager.plugins.isEmpty {
+            if pluginManager.filePlugins.isEmpty {
                 Text(Localizable.Preferences.NoPluginsMessage.localized)
                     .font(.largeTitle)
                     .padding(.bottom, 50)
             } else {
-                PluginsView(plugin: pluginManager.plugins.first!, plugins: pluginManager.plugins.filter { $0.type == .Streamable || $0.type == .Executable })
+                PluginsView(plugins: pluginManager.filePlugins)
             }
         }.frame(minWidth: 750, idealWidth: 750, maxWidth: .infinity, minHeight: 400, idealHeight: 400, maxHeight: .infinity)
     }
 }
 
 struct PluginsView: View {
-    @State var plugin: Plugin
+    /// An ID stays valid when a reload replaces the plugin object.
+    @State var selectedPluginID: PluginID?
+    /// Changes when the selected plugin gets another metadata object.
+    @State private var metadataRevision = 0
 
     var plugins: [Plugin]
 
+    /// The selected plugin from the current list, or the first one when it is gone.
+    static func selectedPlugin(id: PluginID?, in plugins: [Plugin]) -> Plugin? {
+        plugins.first { $0.id == id } ?? plugins.first
+    }
+
     var body: some View {
-        PluginPreferencesSplitView(master: {
-            SidebarView(plugins: plugins, selectedPlugin: $plugin)
-        }, detail: {
-            PluginDetailsView(md: plugin.metadata ?? .empty(), plugin: plugin)
-        })
+        if let plugin = Self.selectedPlugin(id: selectedPluginID, in: plugins) {
+            PluginPreferencesSplitView(master: {
+                SidebarView(plugins: plugins, selectedPluginID: Binding(get: { plugin.id }, set: { selectedPluginID = $0 }))
+            }, detail: {
+                PluginDetailsView(md: plugin.metadata ?? .empty(), plugin: plugin, onReset: { metadataRevision += 1 })
+                    .id("\(plugin.id)-\(metadataRevision)")
+            })
+        }
     }
 }
 
 struct SidebarView: View {
     var plugins: [Plugin]
-    @Binding var selectedPlugin: Plugin
+    @Binding var selectedPluginID: PluginID
     var body: some View {
         List {
             ForEach(plugins, id: \.id) { plugin in
-                PluginRowView(plugin: plugin, selected: selectedPlugin.id == plugin.id)
+                PluginRowView(plugin: plugin, selected: selectedPluginID == plugin.id)
                     .onTapGesture {
-                        selectedPlugin = plugin
-                        print(plugin.id)
+                        selectedPluginID = plugin.id
                     }
                     .listRowBackground(Group {
-                        if selectedPlugin.id == plugin.id {
+                        if selectedPluginID == plugin.id {
                             Color(NSColor.selectedContentBackgroundColor).mask(RoundedRectangle(cornerRadius: 5, style: .continuous))
                         } else { Color.clear }
                     })
@@ -54,7 +64,8 @@ struct SidebarView: View {
 }
 
 struct PluginRowView: View {
-    @State private var enabled: Bool = false
+    /// Publishes changes of the enabled state made anywhere in the app.
+    @ObservedObject private var preferences = PreferencesStore.shared
     var label: String {
         guard let name = plugin.metadata?.name, !name.isEmpty else {
             return plugin.name
@@ -66,7 +77,7 @@ struct PluginRowView: View {
     var selected: Bool = false
     var body: some View {
         HStack(alignment: .center) {
-            Toggle("", isOn: $enabled.onUpdate(updatePluginStatus))
+            Toggle("", isOn: Self.enabledBinding(for: plugin))
 
             if selected {
                 Text(label)
@@ -74,14 +85,14 @@ struct PluginRowView: View {
             } else {
                 Text(label)
             }
-        }.onAppear {
-            enabled = plugin.enabled
         }.padding(5)
     }
 
-    private func updatePluginStatus() {
-        enabled ? delegate.pluginManager.enablePlugin(plugin: plugin) :
-            delegate.pluginManager.disablePlugin(plugin: plugin)
+    static func enabledBinding(for plugin: Plugin) -> Binding<Bool> {
+        Binding(get: { plugin.enabled }, set: { enabled in
+            enabled ? delegate.pluginManager.enablePlugin(plugin: plugin) :
+                delegate.pluginManager.disablePlugin(plugin: plugin)
+        })
     }
 }
 

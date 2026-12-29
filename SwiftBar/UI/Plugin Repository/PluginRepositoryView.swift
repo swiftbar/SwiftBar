@@ -10,7 +10,11 @@ struct PluginRepositoryView: View {
     @State var pluginModalPresented = false
 
     var body: some View {
-        if pluginRepository.categories.isEmpty {
+        if pluginRepository.categories.isEmpty, pluginRepository.loadFailed {
+            RepositoryLoadFailedView {
+                pluginRepository.refreshRepositoryData(ignoreCache: true)
+            }.frame(width: 400, height: 200)
+        } else if pluginRepository.categories.isEmpty {
             VStack {
                 Text(Localizable.PluginRepository.RefreshingDataMessage.localized)
                     .font(.largeTitle)
@@ -35,14 +39,34 @@ struct PluginRepositoryView: View {
     }
 }
 
+struct RepositoryLoadFailedView: View {
+    let retry: () -> Void
+
+    var body: some View {
+        VStack {
+            Text(Localizable.PluginRepository.LoadFailedMessage.localized)
+                .font(.title)
+                .multilineTextAlignment(.center)
+                .padding()
+            Button(Localizable.App.RetryButton.localized, action: retry)
+        }
+    }
+}
+
 struct CategoryDetailScrollView: View {
     let category: String
+    @ObservedObject var pluginRepository = PluginRepository.shared
     private let padding: CGFloat = 5
     @State private var selectedPlugin: RepositoryPlugin.Plugin?
 
     var body: some View {
-        let plugins = PluginRepository.shared.getPlugins(for: category)
+        let plugins = pluginRepository.getPlugins(for: category)
         ScrollView(showsIndicators: true) {
+            if plugins.isEmpty, pluginRepository.failedCategories.contains(category) {
+                RepositoryLoadFailedView {
+                    pluginRepository.getPlugins(category: category, ignoreCache: true)
+                }
+            }
             if #available(OSX 11.0, *) {
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 300, maximum: 300))],
@@ -79,11 +103,12 @@ struct CategoryDetailScrollView: View {
 
 struct SearchScrollView: View {
     @Binding var searchString: String
+    @ObservedObject var pluginRepository = PluginRepository.shared
     private let padding: CGFloat = 5
     @State private var selectedPlugin: RepositoryPlugin.Plugin?
 
     var body: some View {
-        let plugins = PluginRepository.shared.searchPlugins(with: searchString)
+        let plugins = pluginRepository.searchPlugins(with: searchString)
         if plugins.isEmpty {
             Text("No plugins found")
                 .font(.title)

@@ -4,6 +4,7 @@ import SwiftUI
 struct PluginDetailsView: View {
     @ObservedObject var md: PluginMetadata
     let plugin: Plugin
+    var onReset: () -> Void = {}
     @State var isEditing: Bool = false
     @State var dependencies: String = ""
     @State var userVariableValues: [String: String] = [:]
@@ -138,10 +139,11 @@ struct PluginDetailsView: View {
                     }
                     Spacer()
                     Button(Localizable.Preferences.PluginDetailsReset.localized, action: {
-                        PluginMetadata.cleanMetadata(fileURL: URL(fileURLWithPath: plugin.file))
-                        plugin.refreshPluginMetadata()
+                        Self.resetMetadata(of: plugin)
+                        onReset()
                     })
                     Button(Localizable.Preferences.PluginDetailsSave.localized, action: {
+                        md.dependencies = Self.dependencies(from: dependencies)
                         PluginMetadata.writeMetadata(metadata: md, fileURL: URL(fileURLWithPath: plugin.file))
                     })
                 }
@@ -155,6 +157,18 @@ struct PluginDetailsView: View {
             loadUserVariableValues()
         }
         .id(plugin.id)
+    }
+
+    static func dependencies(from text: String) -> [String] {
+        text.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Drops the saved metadata and reads what the plugin file itself declares.
+    static func resetMetadata(of plugin: Plugin) {
+        PluginMetadata.cleanMetadata(fileURL: URL(fileURLWithPath: plugin.file))
+        // A binary plugin declares nothing, so nothing would replace the old values.
+        plugin.metadata = nil
+        plugin.refreshPluginMetadata()
     }
 
     private func loadUserVariableValues() {

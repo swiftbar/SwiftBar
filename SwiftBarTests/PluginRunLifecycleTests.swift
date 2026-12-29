@@ -439,7 +439,7 @@ private final class ExpiryRecordingManager: PluginManager {
     let expiries = LockedValue<[Bool]>([])
 
     override func pluginsDidChange() {}
-    override func setEphemeralPlugin(pluginId _: PluginID, content _: String, exitAfter _: Double = 0) {
+    override func setEphemeralPlugin(pluginId _: PluginID, content _: String, exitAfter _: Double = 0, isFromLink _: Bool = false) {
         _ = expiries.exchange(expiries.current + [Thread.isMainThread])
     }
 }

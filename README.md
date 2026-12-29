@@ -53,7 +53,10 @@ With the first launch, Swiftbar will ask you to set the `Plugin Folder`. SwiftBa
 **Important**:
 * hidden folders are ignored
 * nested folders are traversed by SwiftBar, including symlinks
-* `.swiftbarignore` file is supported, you can use it to exclude files from being imported as plugins.
+* `.swiftbarignore` file in the `Plugin Folder` is supported, you can use it to exclude files and folders from being imported as plugins. It has one pattern per line, and lines that start with `#` are comments. A pattern matches a file or folder by its name or by its path relative to the `Plugin Folder`:
+  * `*` and `?` match within one path component, `**` matches across folders: `*.md`, `sub/**`, `**/helper.sh`
+  * a folder name excludes the folder with everything in it: `lib`, or `lib/` to match only folders
+* if the `Plugin Folder` is not available, for example because its disk is not connected, SwiftBar loads the plugins when the folder is back
 
 You can hide a folder by prepending `.` or using this command `chflags hidden <folder name>`.
 
@@ -283,6 +286,13 @@ Here are the parameters for the URL scheme:
 - content - this is the markup you want SwiftBar to render
 - exitafter - this is optional parameter forces plugin to exit after a period of time, set in seconds.. Defaults to 0, which means "don't exit".
 
+Any web page or app can open a URL, so content set through the URL scheme is not trusted:
+
+- before SwiftBar runs a `bash` or `stdin` command from it, SwiftBar shows the exact command and asks for your consent. You can run it once or always allow this exact command
+- its `shortcut` parameters do not register global hotkeys
+
+Plugins set through the Shortcuts Action don't have these limits.
+
 Shortcuts Action is pretty self-explanatory.
 
 This plugin type is best used for notifications or other temporary menu bar items.
@@ -323,14 +333,31 @@ Some notes:
 | Endpoint | Parameter | Description | Example |
 | ------------- | ------------- |------------- | ------------- | 
 | refreshallplugins | none | Force refresh all loaded plugins | `swiftbar://refreshallplugins` |
-| refreshplugin | `name` or `plugin` plugin [name](#plugin-naming) | Force refresh plugin by name. If provided, additional URL parameters are exposed as ENV variables to the plugin | `swiftbar://refreshplugin?name=myplugin` |
-| refreshplugin | `index` plugin index in menubar, starting from `0` | Force refresh plugin by its position in menubar | `swiftbar://refreshplugin?index=1` |
+| refreshplugin | `name` or `plugin` plugin [name](#plugin-naming) | Force refresh plugin by name. If provided, additional URL parameters are exposed as ENV variables to the plugin, see [below](#parameters-of-refreshplugin) | `swiftbar://refreshplugin?name=myplugin` |
+| refreshplugin | `index` plugin index in menubar, starting from `0` on the left. Only visible plugins count | Force refresh plugin by its position in menubar. Additional URL parameters work as with `name` | `swiftbar://refreshplugin?index=1` |
 | enableplugin | `name` or `plugin` plugin [name](#plugin-naming) | Enable plugin by name | `swiftbar://enableplugin?name=myplugin` |
 | disableplugin | `name` or `plugin` plugin [name](#plugin-naming) | Disable plugin by name | `swiftbar://disableplugin?name=myplugin` |
 | toggleplugin | `name` or `plugin` plugin [name](#plugin-naming) | Toggle(enable\disable) plugin by name | `swiftbar://toggleplugin?name=myplugin` |
-| addplugin | `src` source URL to plugin file | Add plugin to Swiftbar from URL | `swiftbar://addplugin?src=https://coolplugin` |
-| notify | `name` or `plugin` plugin [name](#plugin-naming). Notification fields: `title`, `subtitle`, `body`. `href` to open an URL on click (including custom URL schemes). `silent=true` to disable sound | Show notification | `swiftbar://notify?plugin=MyPlugin&title=title&subtitle=subtitle&body=body&silent=true` |
-| setephemeralplugin | `name` plugin name, should be unique. `content` - plugin content, `exitafter` - optionally set the lifetime of the menubar in seconds | Creates an Ephemeral Plugin. To remove existing Ephemeral Plugin set it's content to an empty string `""` | `swiftbar://setephemeralplugin?name=ephemeral&content=hi` |
+| addplugin | `src` source URL to plugin file, `https` only | Add plugin to Swiftbar from URL. SwiftBar shows the URL and asks for confirmation first | `swiftbar://addplugin?src=https://example.com/coolplugin.5m.sh` |
+| notify | `name` or `plugin` plugin [name](#plugin-naming). Notification fields: `title`, `subtitle`, `body`. `href` to open an URL on click (including custom URL schemes, but not `file`). `silent=true` to disable sound. `bash`, `param1`…, `terminal` and `refresh` to run a command on click, after your consent. In `title`, `subtitle` and `body` a `+` is a space, use `%2B` for a plus sign | Show notification | `swiftbar://notify?plugin=MyPlugin&title=title&subtitle=subtitle&body=body&silent=true` |
+| setephemeralplugin | `name` plugin name, should be unique. `content` - plugin content, where `href` can't open `file` URLs and commands need your consent, `exitafter` - optionally set the lifetime of the menubar in seconds | Creates an Ephemeral Plugin. To remove existing Ephemeral Plugin set it's content to an empty string `""` | `swiftbar://setephemeralplugin?name=ephemeral&content=hi` |
+
+### Parameters of refreshplugin
+
+SwiftBar passes additional parameters of `refreshplugin` to that one run of the plugin as ENV variables. Any web page can open such a URL, so SwiftBar ignores and logs a parameter if its name:
+
+* is not a valid variable name: letters, digits and `_`, not starting with a digit
+* is `name`, `plugin` or `index`
+* already exists in the environment of SwiftBar, or is one of SwiftBar's own variables
+* controls a shell, an interpreter or a common tool, for example `PATH`, `BASH_ENV`, `IFS`, `DYLD_*`, `PYTHON*`, `NODE_*`, `RUBY*`, `PERL*`, `GIT_*`, `SSH_*`, `EDITOR` or `*_OPTIONS`
+* is declared by the plugin through `swiftbar.environment` or `xbar.var`. A URL can add variables, but not replace them
+* does not appear in the plugin. The exact name, in the same case, has to be a whole word in the plugin file or, for a packaged plugin, in one of the files of the package. SwiftBar searches up to 32 MB and 2000 files, and does not follow symlinks inside a package
+
+Upper and lower case make no difference for reserved names. A prefix of your own, as in `MYPLUGIN_CITY`, avoids collisions.
+
+### Commands from URLs
+
+When you choose Always Allow for a command that came from a `notify` or `setephemeralplugin` URL, SwiftBar remembers this exact command with its arguments. To forget all of them, run `defaults delete com.ameba.SwiftBar AllowedLinkCommands`.
 
 ## Preferences aka 'defaults'
 

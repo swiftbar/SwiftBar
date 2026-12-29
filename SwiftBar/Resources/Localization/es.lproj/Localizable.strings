@@ -90,6 +90,7 @@
 "PR_INSTALL_STATUS_INSTALLED" = "Instalado";
 "PR_INSTALL_STATUS_FAILED" = "Falló";
 "PR_INSTALL_STATUS_DOWNLOADING" = "Descargando";
+"PR_LOAD_FAILED_MESSAGE" = "No se ha podido cargar el repositorio de complementos";
 
 
 //App strings
@@ -107,6 +108,35 @@
 "APP_PLUGIN_TIMED_OUT_MESSAGE" = "El complemento se detuvo porque superó su tiempo límite de <seconds> segundos.";
 "OK" = "OK";
 "CANCEL" = "Cancelar";
+"APP_IMPORT_FROM_LINK_TITLE" = "¿Instalar este complemento?";
+"APP_IMPORT_FROM_LINK_INFO" = "Un enlace ha pedido a SwiftBar que instale «%@». Un complemento puede ejecutar cualquier comando en tu Mac. Continúa solo si confías en el origen.";
+"APP_IMPORT_FROM_LINK_ACTION" = "Instalar";
+"APP_LINK_COMMAND_TITLE" = "¿Ejecutar este comando?";
+"APP_LINK_COMMAND_INFO" = "Este comando procede de un enlace, no de un complemento instalado. Ejecútalo solo si confías en el origen del enlace.";
+"APP_LINK_COMMAND_RUN_ONCE" = "Ejecutar una vez";
+"APP_LINK_COMMAND_ALWAYS_ALLOW" = "Permitir siempre";
+"APP_PLUGIN_FOLDER_MISSING_TITLE" = "No se encuentra la carpeta de complementos";
+"APP_PLUGIN_FOLDER_MISSING_INFO" = "«%@» no está disponible. Puede estar en un disco que no está conectado. SwiftBar cargará los complementos cuando la carpeta vuelva a estar disponible.";
+"APP_CHOOSE_ANOTHER_FOLDER" = "Elegir otra…";
+"APP_RETRY" = "Reintentar";
+"APP_CONTINUE" = "Continuar";
+
+//Main menu strings
+"MM_EDIT" = "Edición";
+"MM_UNDO" = "Deshacer";
+"MM_REDO" = "Rehacer";
+"MM_CUT" = "Cortar";
+"MM_COPY" = "Copiar";
+"MM_PASTE" = "Pegar";
+"MM_SELECT_ALL" = "Seleccionar todo";
+"MM_WINDOW" = "Ventana";
+"MM_MINIMIZE" = "Minimizar";
+"MM_ZOOM" = "Zoom";
+"MM_CLOSE" = "Cerrar";
+"MM_BRING_ALL_TO_FRONT" = "Traer todo al frente";
+"MM_HIDE" = "Ocultar SwiftBar";
+"MM_HIDE_OTHERS" = "Ocultar otros";
+"MM_SHOW_ALL" = "Mostrar todo";
 
 // Plugin Repository Categories
 "CAT_AWS" = "AWS";

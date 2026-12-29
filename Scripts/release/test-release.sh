@@ -108,4 +108,17 @@ write_feed v2.1.2-beta-6 1624
 expect_rejected bash "$scripts/appcast.sh" beta v2.1.2-beta-6 "$app" swiftbar/SwiftBar
 write_feed v2.1.2-beta-5 624
 expect_rejected bash "$scripts/appcast.sh" beta v2.1.2-beta-6 "$app" swiftbar/SwiftBar
-echo 'Release channel, metadata, dirty checkout, and exact appcast checks passed.'
+
+# The entitlement key contains dots, which plutil would read as a path.
+write_entitlements() {
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>%s<key>com.apple.security.automation.apple-events</key><true/></dict></plist>\n' "$1" > entitlements.plist
+}
+write_entitlements '<key>com.apple.security.get-task-allow</key><true/>'
+bash "$scripts/strip-get-task-allow.sh" entitlements.plist
+if grep -q get-task-allow entitlements.plist; then echo 'get-task-allow was not removed' >&2; exit 1; fi
+grep -q com.apple.security.automation.apple-events entitlements.plist
+write_entitlements ''
+bash "$scripts/strip-get-task-allow.sh" entitlements.plist
+write_entitlements '<key>nested</key><dict><key>com.apple.security.get-task-allow</key><true/></dict>'
+expect_rejected bash "$scripts/strip-get-task-allow.sh" entitlements.plist
+echo 'Release channel, metadata, dirty checkout, exact appcast, and entitlement checks passed.'
