@@ -331,6 +331,31 @@ struct StreamableIdentityTests {
         #expect(!plugins[1].enabled)
     }
 
+    @Test func laterPluginDoesNotInheritTheDisabledStateOfItsFileName() throws {
+        let root = try makeTemporaryDirectory()
+        let prefs = PreferencesStore.shared
+        let name = "\(UUID().uuidString).sh"
+        let urls = try makeStreamables(name, in: root)
+        let hidden = root.appendingPathComponent(".hidden")
+        try FileManager.default.moveItem(at: urls[1].deletingLastPathComponent(), to: hidden)
+        prefs.disabledPlugins.append(name)
+        let manager = TestDirectoryPluginManager(pluginDirectoryURL: root)
+        manager.diagnosticsDirectoryURL = nil
+        defer {
+            manager.directoryObserver = nil
+            manager.unloadPlugins(manager.plugins, clearDisabledState: false)
+            manager.barItem.hide()
+            prefs.disabledPlugins.removeAll { $0 == name || $0.contains(root.lastPathComponent) }
+            try? FileManager.default.removeItem(at: root)
+        }
+        manager.loadPlugins()
+        #expect(manager.plugins.map(\.enabled) == [false])
+
+        try FileManager.default.moveItem(at: hidden, to: urls[1].deletingLastPathComponent())
+        manager.loadPlugins()
+        #expect(Dictionary(uniqueKeysWithValues: manager.plugins.map { (($0.file as NSString).pathComponents.suffix(2).first!, $0.enabled) }) == ["one": false, "two": true])
+    }
+
     @Test func urlSchemeStillFindsThePluginByFileName() throws {
         let root = try makeTemporaryDirectory()
         let name = "\(UUID().uuidString).sh"

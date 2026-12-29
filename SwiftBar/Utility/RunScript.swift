@@ -478,7 +478,8 @@ func readScriptOutput(output: Pipe, error: Pipe, exit: Pipe, exited: DispatchSem
 {
     let descriptors = [output, error, exit].map(\.fileHandleForReading.fileDescriptor)
     let exitIndex = 2
-    // More than a pipe can hold, so everything written before the exit is read.
+    // More than the pipes can hold, so everything written before the exit is read, while
+    // a child that never stops printing cannot fill the memory until the deadline.
     var lateBytesAllowed = 1024 * 1024
     var polled = descriptors.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
     var collected = [Data(), Data()]
@@ -501,7 +502,7 @@ func readScriptOutput(output: Pipe, error: Pipe, exit: Pipe, exited: DispatchSem
             let count = read(polled[index].fd, &buffer, buffer.count)
             if count > 0 {
                 collected[index].append(contentsOf: buffer[..<count])
-                if remaining == 0 { lateBytesAllowed -= count }
+                if deadline != nil { lateBytesAllowed -= count }
             } else if count == 0 || errno != EINTR {
                 polled[index].fd = -1
             }

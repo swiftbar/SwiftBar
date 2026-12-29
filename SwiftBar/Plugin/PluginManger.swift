@@ -765,6 +765,7 @@ class PluginManager: ObservableObject {
     }
 
     func loadPlugins() {
+        defer { LegacyStreamableID.finishMigration() }
         let discovery = discoverPlugins()
         #if !MAC_APP_STORE
             let linkedDirectories = discovery.linkedDirectories.sorted { $0.path < $1.path }

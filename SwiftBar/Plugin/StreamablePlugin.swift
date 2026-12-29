@@ -118,10 +118,16 @@ private final class StreamInvocation {
 /// Streamable plugins used to be identified by their bare file name. Carries the
 /// settings saved under that name over to the path that identifies the plugin.
 enum LegacyStreamableID {
-    /// Plugins already looked at, and file names found disabled, since launch. Plugins that
+    /// Plugins already looked at since launch, and file names found disabled. Plugins that
     /// share a file name also shared its disabled state, and each has to inherit it once.
     private static var migratedIDs: Set<PluginID> = []
     private static var disabledFileNames: Set<String> = []
+
+    /// To be called when the plugins of the folder are loaded: a plugin added later
+    /// does not inherit the state of another one with the same file name.
+    static func finishMigration() {
+        disabledFileNames.removeAll()
+    }
 
     static func migrate(from fileName: String, to id: PluginID, prefs: PreferencesStore = .shared, defaults: UserDefaults = .standard) {
         dispatchPrecondition(condition: .onQueue(.main))

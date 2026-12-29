@@ -107,6 +107,13 @@ struct ScriptOutputTests {
         #expect(try readOutput(of: "(while kill -0 $$ 2>/dev/null; do sleep 0.02; done; echo late) & echo early", gracePeriod: 60).1 == "early\nlate\n")
     }
 
+    @Test func childThatKeepsPrintingAfterTheExitIsBounded() throws {
+        let (process, output) = try readOutput(of: "(while kill -0 $$ 2>/dev/null; do sleep 0.02; done; exec yes) & echo early")
+        defer { kill(-process.processIdentifier, SIGKILL) }
+        #expect(output.hasPrefix("early\ny\n"))
+        #expect(output.utf8.count < 2 * 1024 * 1024)
+    }
+
     @Test func failedPollStillWaitsForTheExit() throws {
         // More output than a pipe holds: the script can only exit if somebody keeps reading.
         let (process, _) = try readOutput(of: "sleep 0.3; head -c 300000 /dev/zero; exit 7", poll: { _, _, _ in
