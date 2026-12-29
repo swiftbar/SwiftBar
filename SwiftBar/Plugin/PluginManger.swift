@@ -266,8 +266,6 @@ struct PluginDiscovery {
     let files: [URL]
     /// Folders outside the plugin folder that are reached through symlinks.
     let linkedDirectories: [URL]
-    /// Folders inside the plugin folder that are reached through symlinks.
-    var internalLinkedDirectories: [URL] = []
 }
 
 /// Finds plugin candidates with a single traversal of the plugin folder.
@@ -281,7 +279,6 @@ func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, linked
     var visitedPaths = Set<String>()
     var symlinkedDirectories: [(url: URL, relativePath: String)] = []
     var linkedDirectories: [URL] = []
-    var internalLinkedDirectories: [URL] = []
     var files: [URL] = []
     /// Entries left to look at in the current symlinked folder, nil outside of one.
     var remainingEntries: Int?
@@ -342,8 +339,6 @@ func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, linked
         }
         if !target.path.hasPrefix("\(rootPath)/") {
             linkedDirectories.append(target)
-        } else {
-            internalLinkedDirectories.append(target)
         }
     }
 
@@ -370,7 +365,7 @@ func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, linked
         }
     }
 
-    return PluginDiscovery(files: uniqueFiles, linkedDirectories: linkedDirectories, internalLinkedDirectories: internalLinkedDirectories)
+    return PluginDiscovery(files: uniqueFiles, linkedDirectories: linkedDirectories)
 }
 
 /// File name an imported plugin gets, or nil when the URL does not name a plain file.
@@ -558,8 +553,6 @@ class PluginManager: ObservableObject {
     private var firstPendingDirectoryChange: Date?
     /// Symlinked folders found by the latest load, observed together with the plugin folder.
     private var linkedPluginDirectories: [URL] = []
-    /// Symlinked folders that lie in the plugin folder, maybe below an ignored one.
-    private var internalLinkedPaths: [String] = []
     /// Polls for a plugin folder that is not available, for example on an unmounted disk.
     private var missingDirectoryTimer: Timer?
     var missingDirectoryCheckInterval: TimeInterval = 5
@@ -763,7 +756,6 @@ class PluginManager: ObservableObject {
 
     func loadPlugins() {
         let discovery = discoverPlugins()
-        internalLinkedPaths = discovery.internalLinkedDirectories.map(\.path)
         #if !MAC_APP_STORE
             let linkedDirectories = discovery.linkedDirectories.sorted { $0.path < $1.path }
             if directoryObserver?.url != pluginDirectoryURL || linkedPluginDirectories != linkedDirectories {
@@ -837,9 +829,17 @@ class PluginManager: ObservableObject {
             }
         }
 
+        // An installed plugin takes precedence over content from a link with the same ID.
+        let loadedPluginIDs = Set(fileSyncResult.loadedPlugins.map(\.id) + newShortcutPlugins.map(\.id))
+        let replacedLinkPlugins = ephemeralPlugins.filter { $0.isFromLink && loadedPluginIDs.contains($0.id) }
+        for plugin in replacedLinkPlugins {
+            plugin.terminate()
+            menuBarItems.removeValue(forKey: plugin.id)
+        }
+
         let removedPluginIDs = fileSyncResult.removedPluginIDs.union(removedShortcutPlugins.map(\.id))
         plugins = mergePluginsPreservingOrder(
-            existingPlugins: plugins,
+            existingPlugins: plugins.filter { plugin in !replacedLinkPlugins.contains { $0 === plugin } },
             removedPluginIDs: removedPluginIDs,
             reloadedFilePlugins: fileSyncResult.loadedPlugins,
             newShortcutPlugins: newShortcutPlugins
@@ -1021,7 +1021,7 @@ class PluginManager: ObservableObject {
             do {
                 directoryObserver = try DirectoryObserver(url: url, linkedURLs: linkedPluginDirectories) { [weak self] changedPaths in
                     DispatchQueue.main.async {
-                        guard let self, self.needsReload(forChangesIn: changedPaths) else { return }
+                        guard let self, !self.isWithinLoadedPackages(changedPaths) else { return }
                         self.directoryChanged()
                     }
                 }
@@ -1032,26 +1032,6 @@ class PluginManager: ObservableObject {
             }
         }
     #endif
-
-    /// Whether a change is outside of ignored folders and loaded packages.
-    func needsReload(forChangesIn paths: [String]) -> Bool {
-        guard !paths.isEmpty, let rootPath = pluginDirectoryURL?.resolvingSymlinksInPath().path else { return true }
-        let ignoreRules = PluginIgnoreRules(content: ignoreFileContent)
-        let pluginFolders = Set(filePlugins.map { URL(fileURLWithPath: $0.file).resolvingSymlinksInPath().deletingLastPathComponent().path })
-        return paths.contains { path in
-            let resolvedPath = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-            // Symlinks can lead to plugins below an ignored folder.
-            let isUsed = pluginFolders.contains(resolvedPath) || internalLinkedPaths.contains { "\(resolvedPath)/".hasPrefix("\($0)/") }
-            if !isUsed, resolvedPath.hasPrefix("\(rootPath)/") {
-                var folder = ""
-                for component in resolvedPath.dropFirst(rootPath.count + 1).split(separator: "/") {
-                    folder += folder.isEmpty ? component : "/\(component)"
-                    if ignoreRules.ignores(relativePath: folder, isDirectory: true) { return false }
-                }
-            }
-            return !isWithinLoadedPackages([path])
-        }
-    }
 
     /// A packaged plugin may keep its own files inside its bundle. Reloading it
     /// for those writes would run it again, and so never end.

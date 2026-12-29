@@ -671,9 +671,10 @@ struct LinkHandlingTests {
     }
 
     @Test func parameterAlertShowsPluginNamesAndValues() {
-        let request = LinkParameterRequest(pluginID: "a", pluginName: "Weather", parameters: ["CITY": "Paris\nUNIT=x", "B": "2"])
+        let request = LinkParameterRequest(pluginID: "/plugins/weather.1h.sh", pluginName: "Weather", parameters: ["CITY": "Paris\nUNIT=x", "B": "2"])
         let alert = LinkConsentAlert.makeParameterAlert(for: request)
-        #expect(alert.informativeText.contains("Weather"))
+        // Another plugin can have the same name.
+        #expect(alert.informativeText.contains("Weather (/plugins/weather.1h.sh)"))
         #expect(request.displayText == "B=2\nCITY=Paris\\u{A}UNIT=x")
         #expect(alert.buttons.map(\.title) == [Localizable.App.CancelButton.localized, Localizable.App.LinkAllowOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
         #expect(alert.buttons[0].keyEquivalent == "\r")

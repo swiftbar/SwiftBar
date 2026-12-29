@@ -220,21 +220,23 @@ struct PluginFolderLoadingTests {
         #expect(manager.plugins.map(\.name) == ["a"])
     }
 
-    @Test func changesInIgnoredFoldersDoNotReloadPlugins() throws {
+    @Test func installedPluginReplacesLinkContentWithItsID() throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
-        try folder.add(".swiftbarignore", "sub/**\nlib\nsource\n")
-        try folder.add("a.1d.sh")
-        try folder.add("source/tools/b.1d.sh")
-        try folder.link("tools", to: folder.url.appendingPathComponent("source/tools"))
         let manager = makeManager(folder.url)
         defer { unload(manager) }
+        try folder.add("a.1d.sh")
         manager.loadPlugins()
-        #expect(Set(manager.plugins.map(\.name)) == ["a", "b"])
-        func needsReload(_ path: String) -> Bool { manager.needsReload(forChangesIn: [folder.url.appendingPathComponent(path).path]) }
-        for path in ["sub", "sub/deep", "lib/x", "source", "source/other"] { #expect(!needsReload(path)) }
-        for path in ["", "other", "other/sub", "source/tools", "source/tools/new"] { #expect(needsReload(path)) }
-        #expect(manager.needsReload(forChangesIn: []))
+        let id = try #require(manager.plugins.first).id.replacingOccurrences(of: "a.1d.sh", with: "b.1d.sh")
+        manager.setEphemeralPlugin(pluginId: id, content: "fake", isFromLink: true)
+        manager.setEphemeralPlugin(pluginId: "other", content: "stays", isFromLink: true)
+        #expect(manager.plugins.count == 3)
+
+        try folder.add("b.1d.sh")
+        manager.loadPlugins()
+        #expect(manager.plugins.filter { $0.id == id }.map(\.type) == [.Executable])
+        #expect(manager.menuBarItems[id]?.plugin?.type == .Executable)
+        #expect(manager.plugins.contains { $0.id == "other" })
     }
 
     @Test func writesInsideALoadedPackageDoNotReloadIt() async throws {

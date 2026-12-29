@@ -219,6 +219,11 @@ struct LinkParameterRequest: Hashable {
     let pluginName: String
     let parameters: [String: String]
 
+    /// Different plugins can have the same name.
+    var pluginDescription: String {
+        (pluginName == pluginID ? pluginName : "\(pluginName) (\(pluginID))").showingInvisibleCharacters
+    }
+
     var displayText: String {
         parameters.sorted { $0.key < $1.key }
             .map { "\($0.key)=\($0.value.showingInvisibleCharacters)" }
@@ -396,7 +401,7 @@ enum LinkConsentAlert {
 
     static func makeParameterAlert(for request: LinkParameterRequest) -> NSAlert {
         makeAlert(title: Localizable.App.LinkParametersTitle.localized,
-                  message: String(format: Localizable.App.LinkParametersInfo.localized, request.pluginName.showingInvisibleCharacters),
+                  message: String(format: Localizable.App.LinkParametersInfo.localized, request.pluginDescription),
                   details: request.displayText,
                   actions: [Localizable.App.LinkAllowOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
     }

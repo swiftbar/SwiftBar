@@ -52,7 +52,7 @@ With the first launch, Swiftbar will ask you to set the `Plugin Folder`. SwiftBa
 
 **Important**:
 * hidden folders are ignored
-* nested folders are traversed by SwiftBar, including symlinks. A symlinked folder is skipped if it would bring the total to 50 files or more
+* nested folders are traversed by SwiftBar, including symlinks. A symlinked folder is skipped if it would bring the total to 50 files or more, and is looked at again with the next change in the `Plugin Folder`
 * `.swiftbarignore` file in the `Plugin Folder` is supported, you can use it to exclude files and folders from being imported as plugins. It has one pattern per line, and lines that start with `#` are comments. A pattern matches a file or folder by its name or by its path relative to the `Plugin Folder`:
   * `*` and `?` match within one path component, `**` matches across folders: `*.md`, `sub/**`, `**/helper.sh`
   * a folder name excludes the folder with everything in it: `lib`, or `lib/` to match only folders
