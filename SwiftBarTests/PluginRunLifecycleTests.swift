@@ -360,14 +360,16 @@ struct StreamableIdentityTests {
         #expect(plugin.lastState == .Streaming)
     }
 
-    @Test(arguments: [0, 1]) func endedStreamReleasesItsPipes(status: Int) async throws {
+    @Test(arguments: [0, 1], [false, true])
+    func endedStreamReleasesItsPipes(status: Int, childKeepsOutput: Bool) async throws {
         let root = try makeTemporaryDirectory()
         // The reader only sees the end of its input once SwiftBar has closed the pipe.
+        // What it prints afterwards must still be read, or it would be killed by SIGPIPE.
         let url = try makeTestScript("ended.sh", in: root, """
         # <swiftbar.type>Streamable</swiftbar.type>
         # <swiftbar.runInBash>false</swiftbar.runInBash>
         exec 3<&0
-        (cat <&3 >/dev/null 2>&1; touch "$0.closed") >/dev/null 2>&1 &
+        (cat <&3 >/dev/null; head -c 300000 /dev/zero && touch "$0.closed") \(childKeepsOutput ? "" : ">/dev/null 2>&1") &
         echo ready
         exit \(status)
         """)

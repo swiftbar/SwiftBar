@@ -25,6 +25,16 @@ struct PluginMetadataTagTests {
         #expect(!PluginMetadata.parser(script: tag).isEmpty)
     }
 
+    @Test func metadataTheAboutWindowDoesNotShowCountsAsEmpty() {
+        // The window lists the defaults the parser puts into the environment, not the declarations.
+        let parsed = PluginMetadata.parser(script: "<xbar.var>string(NAME=\"x\"): Name.</xbar.var>")
+        #expect(parsed.environment == ["NAME": "x"])
+        #expect(parsed.variables.count == 1)
+        #expect(PluginMetadata(variables: parsed.variables).isEmpty)
+        #expect(PluginMetadata(dropTypes: ["", ""]).isEmpty)
+        #expect(!PluginMetadata(dropTypes: ["", "public.url"]).isEmpty)
+    }
+
     @Test(arguments: ["xbar.about", "xbar.abouturl", "bitbar.about", "bitbar.abouturl"])
     func aboutLinkAcceptsDocumentedTags(tag: String) {
         let metadata = PluginMetadata.parser(script: "<\(tag)>https://example.com/about</\(tag)>")

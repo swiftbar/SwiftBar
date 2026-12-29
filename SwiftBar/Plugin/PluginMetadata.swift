@@ -113,8 +113,7 @@ class PluginMetadata: ObservableObject {
             && dependencies.isEmpty
             && aboutURL == nil
             && environment.isEmpty
-            && variables.isEmpty
-            && dropTypes.isEmpty
+            && dropTypes.allSatisfy(\.isEmpty)
             && !hasDisplayedSettings
     }
 

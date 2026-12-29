@@ -109,15 +109,17 @@ struct ScriptOutputTests {
         ) &
         echo done
         """)
+        let lock = NSLock()
         var updates = 0
-        let result = try runScript(to: script.path, runInBash: false, streamOutput: streaming, onOutputUpdate: { _ in updates += 1 })
+        let result = try runScript(to: script.path, runInBash: false, streamOutput: streaming,
+                                   onOutputUpdate: { _ in lock.withLock { updates += 1 } })
         #expect(result.out == "done\n")
-        let updatesDuringRun = updates
+        let updatesDuringRun = lock.withLock { updates }
         try Data().write(to: URL(fileURLWithPath: script.path + ".returned"))
         let deadline = Date().addingTimeInterval(20)
         while !FileManager.default.fileExists(atPath: script.path + ".survived"), Date() < deadline { usleep(20000) }
         #expect(FileManager.default.fileExists(atPath: script.path + ".survived"))
-        #expect(updates == updatesDuringRun)
+        #expect(lock.withLock { updates } == updatesDuringRun)
     }
 
     @Test func invalidBytesDoNotDiscardTheOutput() throws {
@@ -305,15 +307,16 @@ struct ScriptRunTests {
         let (process, _) = try launch(Self.stubbornChild, run: run, in: directory)
         let child = try child(in: directory)
         defer { kill(child, SIGKILL) }
+        let start = Date()
         if stoppedBefore {
             run.stop()
             process.waitUntilExit()
             run.finish()
         }
         registry.terminateAll()
-        // The signal has been sent by now, only the exit itself may take a moment.
-        usleep(100_000)
-        #expect(!isAlive(child))
+        // The child only ends when it is killed, and quitting has to wait for that.
+        #expect(Date().timeIntervalSince(start) > 0.9)
+        #expect(waitForEnd(of: child))
     }
 
     @Test(arguments: [false, true]) func childrenLeftByAFinishedScriptStayAlive(finished: Bool) throws {

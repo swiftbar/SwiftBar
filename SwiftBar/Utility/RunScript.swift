@@ -400,7 +400,20 @@ private extension Process {
         let outputQueue = DispatchQueue(label: "bash-output-queue")
         let pipeClosed = DispatchSemaphore(value: 0)
         var outputDecoder = UTF8ChunkDecoder()
-        var isCollecting = true
+        // The handlers can outlive this call, but must not keep the caller's callback and process
+        // alive with them. They reach the collectors through these variables, cleared at the end.
+        var collectOutput: ((Data) -> Void)? = { data in
+            outputData.appendKeepingTail(data, limit: streamedOutputTailLimit)
+            let decoded = data.isEmpty ? outputDecoder.finish() : outputDecoder.decode(data)
+            if !decoded.isEmpty {
+                onOutputUpdate(decoded)
+            }
+            if data.isEmpty { pipeClosed.signal() }
+        }
+        var collectError: ((Data) -> Void)? = { data in
+            errorData.appendKeepingTail(data, limit: streamedOutputTailLimit)
+            if data.isEmpty { pipeClosed.signal() }
+        }
 
         // A streamable plugin runs for days: keep only the tail of what it printed, for the error view.
         // Every chunk already went to onOutputUpdate; keeping all of it grows without bound.
@@ -410,25 +423,13 @@ private extension Process {
         outputPipe.fileHandleForReading.readabilityHandler = { handler in
             let data = handler.availableData
             if data.isEmpty { outputPipe.fileHandleForReading.readabilityHandler = nil }
-            outputQueue.async {
-                guard isCollecting else { return }
-                outputData.appendKeepingTail(data, limit: streamedOutputTailLimit)
-                let decoded = data.isEmpty ? outputDecoder.finish() : outputDecoder.decode(data)
-                if !decoded.isEmpty {
-                    onOutputUpdate(decoded)
-                }
-                if data.isEmpty { pipeClosed.signal() }
-            }
+            outputQueue.async { collectOutput?(data) }
         }
 
         errorPipe.fileHandleForReading.readabilityHandler = { handler in
             let data = handler.availableData
             if data.isEmpty { errorPipe.fileHandleForReading.readabilityHandler = nil }
-            outputQueue.async {
-                guard isCollecting else { return }
-                errorData.appendKeepingTail(data, limit: streamedOutputTailLimit)
-                if data.isEmpty { pipeClosed.signal() }
-            }
+            outputQueue.async { collectError?(data) }
         }
 
         do {
@@ -446,7 +447,8 @@ private extension Process {
         for _ in 0 ..< 2 where pipeClosed.wait(timeout: outputDeadline) == .timedOut { break }
 
         return try outputQueue.sync {
-            isCollecting = false
+            collectOutput = nil
+            collectError = nil
             if terminationStatus != 0 {
                 throw ShellOutError(
                     terminationStatus: terminationStatus,
