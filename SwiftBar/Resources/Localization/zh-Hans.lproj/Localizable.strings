@@ -90,6 +90,7 @@
 "PR_INSTALL_STATUS_INSTALLED" = "已安装";
 "PR_INSTALL_STATUS_FAILED" = "失败";
 "PR_INSTALL_STATUS_DOWNLOADING" = "下载中…";
+"PR_LOAD_FAILED_MESSAGE" = "无法加载插件仓库";
 
 
 //App strings
@@ -106,6 +107,35 @@
 "APP_QUIT" = "退出 SwiftBar";
 "OK" = "确定";
 "CANCEL" = "取消";
+"APP_IMPORT_FROM_LINK_TITLE" = "要安装此插件吗？";
+"APP_IMPORT_FROM_LINK_INFO" = "一个链接请求 SwiftBar 安装“%@”。插件可以在您的 Mac 上运行任何命令。请仅在信任来源时继续。";
+"APP_IMPORT_FROM_LINK_ACTION" = "安装";
+"APP_LINK_COMMAND_TITLE" = "要运行此命令吗？";
+"APP_LINK_COMMAND_INFO" = "此命令来自链接，而不是已安装的插件。请仅在信任链接来源时运行。";
+"APP_LINK_COMMAND_RUN_ONCE" = "运行一次";
+"APP_LINK_COMMAND_ALWAYS_ALLOW" = "始终允许";
+"APP_PLUGIN_FOLDER_MISSING_TITLE" = "找不到插件文件夹";
+"APP_PLUGIN_FOLDER_MISSING_INFO" = "“%@”不可用。它可能位于未连接的磁盘上。文件夹恢复后，SwiftBar 会加载插件。";
+"APP_CHOOSE_ANOTHER_FOLDER" = "选择其他文件夹…";
+"APP_RETRY" = "重试";
+"APP_CONTINUE" = "继续";
+
+//Main menu strings
+"MM_EDIT" = "编辑";
+"MM_UNDO" = "撤销";
+"MM_REDO" = "重做";
+"MM_CUT" = "剪切";
+"MM_COPY" = "拷贝";
+"MM_PASTE" = "粘贴";
+"MM_SELECT_ALL" = "全选";
+"MM_WINDOW" = "窗口";
+"MM_MINIMIZE" = "最小化";
+"MM_ZOOM" = "缩放";
+"MM_CLOSE" = "关闭";
+"MM_BRING_ALL_TO_FRONT" = "前置全部窗口";
+"MM_HIDE" = "隐藏 SwiftBar";
+"MM_HIDE_OTHERS" = "隐藏其他";
+"MM_SHOW_ALL" = "全部显示";
 
 // Plugin Repository Categories
 "CAT_AWS" = "亚马逊云服务(AWS)";

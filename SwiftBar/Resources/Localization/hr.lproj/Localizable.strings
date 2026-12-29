@@ -51,7 +51,7 @@
 "PF_SHORTCUTS_DELETE_BUTTON" = "Delete";
 "PF_SHORTCUTS_DELETE_CONFIRMATION" = "Are you sure you want to delete '<selectedPlugin>'?";
 "PF_SHORTCUTS_ADD_BUTTON" = "Add";
-"PF_SHORTCUTS_COLUMN_TOGGLE_HELP" = "Enable\Disable menu bar item";
+"PF_SHORTCUTS_COLUMN_TOGGLE_HELP" = "Enable/Disable menu bar item";
 "PF_SHORTCUTS_COLUMN_REFRESH_HELP" = "Refresh menu bar item";
 "PF_ADD_SHORTCUT_PLUGIN_HEADER" = "Add Shortcut Plugin";
 "PF_ADD_SHORTCUT_PLUGIN_NAME" = "Name";
@@ -90,6 +90,7 @@
 "PR_INSTALL_STATUS_INSTALLED" = "Instalirano";
 "PR_INSTALL_STATUS_FAILED" = "Neuspjelo";
 "PR_INSTALL_STATUS_DOWNLOADING" = "Preuzimanje";
+"PR_LOAD_FAILED_MESSAGE" = "Nije moguće učitati repozitorij dodataka";
 
 
 //App strings
@@ -106,6 +107,35 @@
 "APP_QUIT" = "Zatvori SwiftBar";
 "OK" = "U redu";
 "CANCEL" = "Odustani";
+"APP_IMPORT_FROM_LINK_TITLE" = "Instalirati ovaj dodatak?";
+"APP_IMPORT_FROM_LINK_INFO" = "Poveznica traži da SwiftBar instalira „%@”. Dodatak može pokrenuti bilo koju naredbu na tvom Macu. Nastavi samo ako vjeruješ izvoru.";
+"APP_IMPORT_FROM_LINK_ACTION" = "Instaliraj";
+"APP_LINK_COMMAND_TITLE" = "Pokrenuti ovu naredbu?";
+"APP_LINK_COMMAND_INFO" = "Ova naredba dolazi iz poveznice, a ne iz instaliranog dodatka. Pokreni je samo ako vjeruješ izvoru poveznice.";
+"APP_LINK_COMMAND_RUN_ONCE" = "Pokreni jednom";
+"APP_LINK_COMMAND_ALWAYS_ALLOW" = "Uvijek dopusti";
+"APP_PLUGIN_FOLDER_MISSING_TITLE" = "Mapa dodataka nije pronađena";
+"APP_PLUGIN_FOLDER_MISSING_INFO" = "„%@” nije dostupna. Možda se nalazi na disku koji nije povezan. SwiftBar će učitati dodatke kad mapa opet bude dostupna.";
+"APP_CHOOSE_ANOTHER_FOLDER" = "Odaberi drugu …";
+"APP_RETRY" = "Pokušaj ponovo";
+"APP_CONTINUE" = "Nastavi";
+
+//Main menu strings
+"MM_EDIT" = "Uredi";
+"MM_UNDO" = "Poništi";
+"MM_REDO" = "Ponovi";
+"MM_CUT" = "Izreži";
+"MM_COPY" = "Kopiraj";
+"MM_PASTE" = "Zalijepi";
+"MM_SELECT_ALL" = "Odaberi sve";
+"MM_WINDOW" = "Prozor";
+"MM_MINIMIZE" = "Smanji";
+"MM_ZOOM" = "Zumiraj";
+"MM_CLOSE" = "Zatvori";
+"MM_BRING_ALL_TO_FRONT" = "Prenesi sve naprijed";
+"MM_HIDE" = "Sakrij SwiftBar";
+"MM_HIDE_OTHERS" = "Sakrij ostale";
+"MM_SHOW_ALL" = "Prikaži sve";
 
 
 // Plugin Repository Categories
