@@ -111,14 +111,14 @@
 "OK" = "OK";
 "CANCEL" = "Abbrechen";
 "APP_IMPORT_FROM_LINK_TITLE" = "Dieses Plugin installieren?";
-"APP_IMPORT_FROM_LINK_INFO" = "Ein Link möchte „%@“ in SwiftBar installieren. Ein Plugin kann beliebige Befehle auf deinem Mac ausführen. Fahre nur fort, wenn du der Quelle vertraust.";
+"APP_IMPORT_FROM_LINK_INFO" = "Ein Link möchte das unten genannte Plugin in SwiftBar installieren. Ein Plugin kann beliebige Befehle auf deinem Mac ausführen. Fahre nur fort, wenn du der Quelle vertraust.";
 "APP_IMPORT_FROM_LINK_ACTION" = "Installieren";
 "APP_LINK_COMMAND_TITLE" = "Diesen Befehl ausführen?";
 "APP_LINK_COMMAND_INFO" = "Dieser Befehl stammt aus einem Link, nicht von einem installierten Plugin. Führe ihn nur aus, wenn du der Herkunft des Links vertraust.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Einmal ausführen";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Immer erlauben";
 "APP_LINK_PARAMETERS_TITLE" = "Diese Werte an das Plugin übergeben?";
-"APP_LINK_PARAMETERS_INFO" = "Ein Link möchte „%@“ mit diesen Werten aktualisieren. Ein Plugin kann einen Wert als Befehl ausführen. Erlaube dies nur, wenn du der Herkunft des Links vertraust.";
+"APP_LINK_PARAMETERS_INFO" = "Ein Link möchte das unten genannte Plugin mit diesen Werten aktualisieren. Ein Plugin kann einen Wert als Befehl ausführen. Erlaube dies nur, wenn du der Herkunft des Links vertraust.";
 "APP_LINK_ALLOW_ONCE" = "Einmal erlauben";
 "APP_LINK_DETAILS_LENGTH" = "Der Text ist %d Zeichen lang. Scrolle, um ihn vollständig zu lesen.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Plugin-Ordner nicht gefunden";

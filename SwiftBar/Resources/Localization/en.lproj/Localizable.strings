@@ -111,14 +111,14 @@
 "OK" = "OK";
 "CANCEL" = "Cancel";
 "APP_IMPORT_FROM_LINK_TITLE" = "Install this plugin?";
-"APP_IMPORT_FROM_LINK_INFO" = "A link asked SwiftBar to install “%@”. A plugin can run any command on your Mac. Continue only if you trust the source.";
+"APP_IMPORT_FROM_LINK_INFO" = "A link asked SwiftBar to install the plugin below. A plugin can run any command on your Mac. Continue only if you trust the source.";
 "APP_IMPORT_FROM_LINK_ACTION" = "Install";
 "APP_LINK_COMMAND_TITLE" = "Run this command?";
 "APP_LINK_COMMAND_INFO" = "This command came from a link, not from an installed plugin. Run it only if you trust where the link came from.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Run Once";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Always Allow";
 "APP_LINK_PARAMETERS_TITLE" = "Pass these values to the plugin?";
-"APP_LINK_PARAMETERS_INFO" = "A link wants to refresh “%@” with these values. A plugin may run a value as a command. Allow this only if you trust where the link came from.";
+"APP_LINK_PARAMETERS_INFO" = "A link wants to refresh the plugin below with these values. A plugin may run a value as a command. Allow this only if you trust where the link came from.";
 "APP_LINK_ALLOW_ONCE" = "Allow Once";
 "APP_LINK_DETAILS_LENGTH" = "The text is %d characters long. Scroll to read all of it.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Plugin folder not found";

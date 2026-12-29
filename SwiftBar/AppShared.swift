@@ -164,10 +164,23 @@ struct LinkCommand: Codable, Hashable {
 }
 
 extension String {
-    /// Line breaks, control, formatting and unusual space characters as `\u{…}`.
+    /// Line breaks and characters that are invisible, blank or change the text
+    /// direction as `\u{…}`. A backslash is doubled, so an escape cannot be faked.
     var showingInvisibleCharacters: String {
-        unicodeScalars.map { scalar in
+        var previous: Unicode.Scalar?
+        return unicodeScalars.map { scalar in
+            defer { previous = scalar }
+            // U+FE0F turns a text symbol such as a heart into an emoji, which is visible.
+            if scalar == "\u{FE0F}", let previous, !previous.isASCII, previous.properties.isEmoji, !previous.properties.isEmojiPresentation {
+                return String(scalar)
+            }
+            // U+2800 and U+1D159 are symbols without a visible shape.
+            if scalar.properties.isDefaultIgnorableCodePoint || scalar == "\u{2800}" || scalar == "\u{1D159}" {
+                return "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
+            }
             switch scalar.properties.generalCategory {
+            case _ where scalar == "\\":
+                return "\\\\"
             case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned:
                 return "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
             case .spaceSeparator where scalar != " ":
@@ -196,9 +209,14 @@ final class LinkCommandApproval {
         self.prompt = prompt
     }
 
+    /// Whether there is nothing to ask about.
+    func isRemembered(_ command: LinkCommand) -> Bool {
+        prefs.allowedLinkCommands.contains(command)
+    }
+
     func isAllowed(_ command: LinkCommand) -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard !prefs.allowedLinkCommands.contains(command) else { return true }
+        guard !isRemembered(command) else { return true }
 
         switch prompt(command) {
         case .cancel:
@@ -219,14 +237,22 @@ struct LinkParameterRequest: Hashable {
     let pluginName: String
     let parameters: [String: String]
 
+    /// Compares bytes like `LinkCommand`, so a lookalike is not taken for the same request.
+    static func == (lhs: LinkParameterRequest, rhs: LinkParameterRequest) -> Bool {
+        lhs.pluginID.utf8.elementsEqual(rhs.pluginID.utf8) && lhs.pluginName.utf8.elementsEqual(rhs.pluginName.utf8) &&
+            lhs.parameters.count == rhs.parameters.count &&
+            lhs.parameters.allSatisfy { name, value in rhs.parameters[name]?.utf8.elementsEqual(value.utf8) == true }
+    }
+
     /// Different plugins can have the same name.
     var pluginDescription: String {
         (pluginName == pluginID ? pluginName : "\(pluginName) (\(pluginID))").showingInvisibleCharacters
     }
 
+    /// The plugin, followed by one value per line.
     var displayText: String {
-        parameters.sorted { $0.key < $1.key }
-            .map { "\($0.key)=\($0.value.showingInvisibleCharacters)" }
+        ([pluginDescription, ""] + parameters.sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value.showingInvisibleCharacters)" })
             .joined(separator: "\n")
     }
 }
@@ -275,8 +301,10 @@ final class LinkParameterApproval {
     }
 }
 
-/// Handles requests from links that may need an alert one at a time. More links
-/// can arrive while an alert is open: they wait, and repeated ones are dropped.
+/// Owns the consent alerts: at most one request from a link is handled at a time.
+/// More links can arrive while an alert is open: they wait, and repeated ones are
+/// dropped. Do not call this from a block on the main dispatch queue: the queue
+/// would stand still, and with it every plugin, until the user answers.
 final class LinkConsentQueue {
     static let shared = LinkConsentQueue()
     static let limit = 10
@@ -288,25 +316,40 @@ final class LinkConsentQueue {
     func perform(key: [AnyHashable], _ action: @escaping () -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         let key = AnyHashable(key)
-        guard current != nil else {
-            run(key: key, action)
-            while !waiting.isEmpty {
-                let next = waiting.removeFirst()
-                run(key: next.key, next.action)
-            }
-            return
-        }
         guard key != current, !waiting.contains(where: { $0.key == key }), waiting.count < Self.limit else {
             os_log("Dropped a link: the same request or too many others are waiting", log: Log.plugin, type: .info)
             return
         }
         waiting.append((key, action))
+        runWaiting()
     }
 
-    private func run(key: AnyHashable, _ action: () -> Void) {
-        current = key
-        defer { current = nil }
-        action()
+    /// Asks at once, for callers that need the answer. They cannot wait for
+    /// another alert, so the answer is no while one is open.
+    func decide(key: [AnyHashable], _ decision: () -> Bool) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard current == nil else {
+            os_log("Declined a request from link content, another one is open", log: Log.plugin, type: .info)
+            return false
+        }
+        current = AnyHashable(key)
+        defer {
+            current = nil
+            // The caller acts on the answer before the next alert opens.
+            if !waiting.isEmpty {
+                RunLoop.main.perform(inModes: [.common]) { [self] in runWaiting() }
+            }
+        }
+        return decision()
+    }
+
+    private func runWaiting() {
+        while current == nil, !waiting.isEmpty {
+            let next = waiting.removeFirst()
+            current = next.key
+            next.action()
+            current = nil
+        }
     }
 }
 
@@ -379,12 +422,20 @@ final class LinkConsentDetailsView: NSView {
     }
 }
 
-/// Alerts for requests that come from links. Cancel is the default button.
-enum LinkConsentAlert {
-    private static var isShowing = false
+/// Gives the first button the initial keyboard focus. AppKit picks the last one,
+/// so with keyboard navigation the space bar would approve the request.
+private final class FirstButtonFocusAlert: NSAlert {
+    override func layout() {
+        super.layout()
+        window.initialFirstResponder = buttons.first
+    }
+}
 
+/// Alerts for requests that come from links. Cancel is the default button. Text
+/// from a link or a plugin belongs in the details: only they are bounded.
+enum LinkConsentAlert {
     static func makeAlert(title: String, message: String, details: String, actions: [String]) -> NSAlert {
-        let alert = NSAlert()
+        let alert = FirstButtonFocusAlert()
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = message
@@ -401,7 +452,7 @@ enum LinkConsentAlert {
 
     static func makeParameterAlert(for request: LinkParameterRequest) -> NSAlert {
         makeAlert(title: Localizable.App.LinkParametersTitle.localized,
-                  message: String(format: Localizable.App.LinkParametersInfo.localized, request.pluginDescription),
+                  message: Localizable.App.LinkParametersInfo.localized,
                   details: request.displayText,
                   actions: [Localizable.App.LinkAllowOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
     }
@@ -415,8 +466,8 @@ enum LinkConsentAlert {
 
     static func makeImportAlert(source: URL, fileName: String) -> NSAlert {
         makeAlert(title: Localizable.App.ImportFromLinkTitle.localized,
-                  message: String(format: Localizable.App.ImportFromLinkInfo.localized, fileName.showingInvisibleCharacters),
-                  details: source.absoluteString.showingInvisibleCharacters,
+                  message: Localizable.App.ImportFromLinkInfo.localized,
+                  details: "\(fileName.showingInvisibleCharacters)\n\n\(source.absoluteString.showingInvisibleCharacters)",
                   actions: [Localizable.App.ImportFromLinkAction.localized])
     }
 
@@ -443,12 +494,9 @@ enum LinkConsentAlert {
         run(makeImportAlert(source: source, fileName: fileName)) == .alertSecondButtonReturn
     }
 
-    /// Declines while another request is on screen, so that links cannot stack
-    /// alerts, and in tests, where nobody can answer.
+    /// Declines in tests, where nobody can answer.
     private static func run(_ alert: @autoclosure () -> NSAlert) -> NSApplication.ModalResponse {
-        guard !AppDelegate.isRunningTests, !isShowing else { return .cancel }
-        isShowing = true
-        defer { isShowing = false }
+        guard !AppDelegate.isRunningTests else { return .cancel }
         NSApp.activate(ignoringOtherApps: true)
         return alert().runModal()
     }

@@ -370,9 +370,10 @@ func discoverPluginFiles(in rootURL: URL, ignoreRules: PluginIgnoreRules, linked
 
 /// File name an imported plugin gets, or nil when the URL does not name a plain file.
 /// `lastPathComponent` is percent-decoded, so an encoded separator shows up here.
+/// macOS volumes do not take names over 255 bytes.
 func importedPluginFileName(for url: URL) -> String? {
     let name = url.lastPathComponent
-    guard !name.isEmpty, name != ".", name != "..",
+    guard !name.isEmpty, name != ".", name != "..", name.utf8.count <= 255,
           !name.contains("/"), !name.unicodeScalars.contains("\0")
     else { return nil }
     return name
@@ -678,6 +679,15 @@ class PluginManager: ObservableObject {
     }
 
     func getPluginByNameOrID(identifier: String) -> Plugin? {
+        // Anything can name an ephemeral plugin, so it must not hide an installed one.
+        installedPlugin(identifier: identifier) ?? Self.find(identifier, in: ephemeralPlugins)
+    }
+
+    private func installedPlugin(identifier: String) -> Plugin? {
+        Self.find(identifier, in: plugins.filter { $0.type != .Ephemeral })
+    }
+
+    private static func find(_ identifier: String, in plugins: [Plugin]) -> Plugin? {
         let normalizedIdentifier = identifier.lowercased()
         return plugins.first(where: { $0.id.lowercased() == normalizedIdentifier }) ??
             plugins.first(where: { $0.name.lowercased() == normalizedIdentifier }) ??
@@ -924,9 +934,9 @@ class PluginManager: ObservableObject {
 
         // Empty content removes a plugin; there is nothing to remove.
         guard !content.isEmpty else { return }
-        // Plugins with the same ID share a menu bar item, so a link could take over an installed plugin's.
-        guard !isFromLink || !plugins.contains(where: { $0.id == pluginId }) else {
-            os_log("Ignoring ephemeral plugin from a link, its name is the ID of another plugin: %{public}@", log: Log.plugin, type: .error, pluginId)
+        // Content from a link must not pass for an installed plugin, or take over its menu bar item.
+        guard !isFromLink || installedPlugin(identifier: pluginId) == nil else {
+            os_log("Ignoring ephemeral plugin from a link, its name belongs to an installed plugin: %{public}@", log: Log.plugin, type: .error, pluginId)
             return
         }
         let plugin = EphemeralPlugin(id: pluginId, content: content, exitAfter: exitAfter)

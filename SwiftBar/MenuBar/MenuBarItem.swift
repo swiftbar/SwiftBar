@@ -1513,7 +1513,8 @@ extension MenubarItem {
 
     /// Commands of link-created content run only with the user's consent.
     private func isCommandAllowed(_ command: LinkCommand) -> Bool {
-        !isPluginFromLink || LinkCommandApproval.shared.isAllowed(command)
+        guard isPluginFromLink, !LinkCommandApproval.shared.isRemembered(command) else { return true }
+        return LinkConsentQueue.shared.decide(key: ["menu", command]) { LinkCommandApproval.shared.isAllowed(command) }
     }
 
     /// Registering a hotkey is a system-wide operation, so unchanged shortcuts

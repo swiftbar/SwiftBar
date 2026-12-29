@@ -111,14 +111,14 @@
 "OK" = "Tamam";
 "CANCEL" = "Vazgeç";
 "APP_IMPORT_FROM_LINK_TITLE" = "Bu eklenti yüklensin mi?";
-"APP_IMPORT_FROM_LINK_INFO" = "Bir bağlantı, SwiftBar’dan “%@” eklentisini yüklemesini istedi. Bir eklenti Mac’inizde her komutu çalıştırabilir. Yalnızca kaynağa güveniyorsanız devam edin.";
+"APP_IMPORT_FROM_LINK_INFO" = "Bir bağlantı, SwiftBar’dan aşağıdaki eklentiyi yüklemesini istedi. Bir eklenti Mac’inizde her komutu çalıştırabilir. Yalnızca kaynağa güveniyorsanız devam edin.";
 "APP_IMPORT_FROM_LINK_ACTION" = "Yükle";
 "APP_LINK_COMMAND_TITLE" = "Bu komut çalıştırılsın mı?";
 "APP_LINK_COMMAND_INFO" = "Bu komut yüklü bir eklentiden değil, bir bağlantıdan geldi. Yalnızca bağlantının kaynağına güveniyorsanız çalıştırın.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Bir Kez Çalıştır";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Her Zaman İzin Ver";
 "APP_LINK_PARAMETERS_TITLE" = "Bu değerler eklentiye iletilsin mi?";
-"APP_LINK_PARAMETERS_INFO" = "Bir bağlantı “%@” eklentisini bu değerlerle yenilemek istiyor. Eklenti, bir değeri komut olarak çalıştırabilir. Yalnızca bağlantının kaynağına güveniyorsanız izin verin.";
+"APP_LINK_PARAMETERS_INFO" = "Bir bağlantı aşağıdaki eklentiyi bu değerlerle yenilemek istiyor. Eklenti, bir değeri komut olarak çalıştırabilir. Yalnızca bağlantının kaynağına güveniyorsanız izin verin.";
 "APP_LINK_ALLOW_ONCE" = "Bir Kez İzin Ver";
 "APP_LINK_DETAILS_LENGTH" = "Metin %d karakter uzunluğunda. Tamamını okumak için kaydırın.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Eklenti klasörü bulunamadı";

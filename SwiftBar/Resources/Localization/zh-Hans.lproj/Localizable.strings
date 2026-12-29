@@ -111,14 +111,14 @@
 "OK" = "确定";
 "CANCEL" = "取消";
 "APP_IMPORT_FROM_LINK_TITLE" = "要安装此插件吗？";
-"APP_IMPORT_FROM_LINK_INFO" = "一个链接请求 SwiftBar 安装“%@”。插件可以在您的 Mac 上运行任何命令。请仅在信任来源时继续。";
+"APP_IMPORT_FROM_LINK_INFO" = "一个链接请求 SwiftBar 安装下方的插件。插件可以在您的 Mac 上运行任何命令。请仅在信任来源时继续。";
 "APP_IMPORT_FROM_LINK_ACTION" = "安装";
 "APP_LINK_COMMAND_TITLE" = "要运行此命令吗？";
 "APP_LINK_COMMAND_INFO" = "此命令来自链接，而不是已安装的插件。请仅在信任链接来源时运行。";
 "APP_LINK_COMMAND_RUN_ONCE" = "运行一次";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "始终允许";
 "APP_LINK_PARAMETERS_TITLE" = "要将这些值传递给插件吗？";
-"APP_LINK_PARAMETERS_INFO" = "某个链接想使用这些值刷新“%@”。插件可能会将值作为命令运行。请仅在信任链接来源时允许。";
+"APP_LINK_PARAMETERS_INFO" = "某个链接想使用这些值刷新下方的插件。插件可能会将值作为命令运行。请仅在信任链接来源时允许。";
 "APP_LINK_ALLOW_ONCE" = "允许一次";
 "APP_LINK_DETAILS_LENGTH" = "文本共 %d 个字符。请滚动以阅读全部内容。";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "找不到插件文件夹";

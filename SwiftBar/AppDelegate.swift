@@ -505,7 +505,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
             refresh(request.parameters)
             return
         }
-        LinkConsentQueue.shared.perform(key: ["refreshplugin", request, parameters.accepted]) {
+        let acceptedParameters = LinkParameterRequest(pluginID: plugin.id, pluginName: plugin.name, parameters: parameters.accepted)
+        LinkConsentQueue.shared.perform(key: ["refreshplugin", request, acceptedParameters]) {
             refresh(LinkParameterApproval.shared.isAllowed(request) ? request.parameters : [:])
         }
     }
@@ -538,22 +539,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
             {
                 // Only swiftbar://notify links put commands into notifications.
                 let command = LinkCommand(kind: .bash, command: bash, arguments: params.bashParams)
-                LinkConsentQueue.shared.perform(key: ["notify", pluginID, command]) { [self] in
-                    guard LinkCommandApproval.shared.isAllowed(command) else { return }
-                    AppShared.runInTerminal(script: bash, args: params.bashParams, runInBackground: !params.terminal,
-                                            env: plugin.env, runInBash: plugin.metadata?.shouldRunInBash ?? true,
-                                            literalArguments: true)
-                    {
-                        if params.refresh {
-                            // The runInTerminal completion arrives on a background
-                            // queue; refresh is serialized on main.
-                            DispatchQueue.main.async { [weak self, weak plugin] in
-                                guard let self, let plugin, plugin.enabled,
-                                      self.pluginManager?.plugins.contains(where: { $0 === plugin }) == true else { return }
-                                plugin.refresh(reason: .NotificationAction)
-                            }
-                        }
+                if LinkCommandApproval.shared.isRemembered(command) {
+                    runNotificationCommand(command, params: params, plugin: plugin)
+                    return
+                }
+                // The alert has to open outside of this block, see LinkConsentQueue.
+                RunLoop.main.perform(inModes: [.common]) {
+                    LinkConsentQueue.shared.perform(key: ["notify", pluginID, command]) { [self] in
+                        guard LinkCommandApproval.shared.isAllowed(command),
+                              // The plugin may have been reloaded or disabled while the user decided.
+                              let plugin = pluginManager?.plugins.first(where: { $0.id == pluginID }), plugin.enabled else { return }
+                        runNotificationCommand(command, params: params, plugin: plugin)
                     }
+                }
+            }
+        }
+    }
+
+    private func runNotificationCommand(_ command: LinkCommand, params: MenuLineParameters, plugin: Plugin) {
+        AppShared.runInTerminal(script: command.command, args: command.arguments, runInBackground: !params.terminal,
+                                env: plugin.env, runInBash: plugin.metadata?.shouldRunInBash ?? true,
+                                literalArguments: true)
+        {
+            if params.refresh {
+                // The runInTerminal completion arrives on a background
+                // queue; refresh is serialized on main.
+                DispatchQueue.main.async { [weak self, weak plugin] in
+                    guard let self, let plugin, plugin.enabled,
+                          self.pluginManager?.plugins.contains(where: { $0 === plugin }) == true else { return }
+                    plugin.refresh(reason: .NotificationAction)
                 }
             }
         }
