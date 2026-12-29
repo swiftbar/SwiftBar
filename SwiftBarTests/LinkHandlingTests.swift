@@ -97,7 +97,7 @@ struct LinkHandlingTests {
         func details(_ alert: NSAlert) -> String? { ((alert.accessoryView as? LinkConsentDetailsView)?.scrollView.documentView as? NSTextView)?.string }
 
         #expect(details(runAlert) == "/bin/sh\n[1] -c\n[2] echo a\\u{A}[3] fake \\u{202E}x")
-        #expect(details(importAlert) == "a.sh\n\nhttps://example.com/a.sh")
+        #expect(details(importAlert) == "https://example.com/a.sh\n\na.sh")
         #expect(runAlert.buttons.map(\.title) == [Localizable.App.CancelButton.localized, Localizable.App.LinkCommandRunOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
         for alert in [runAlert, importAlert] {
             #expect(alert.buttons.map(\.keyEquivalent) == ["\r"] + alert.buttons.dropFirst().map { _ in "" })

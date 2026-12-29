@@ -467,7 +467,8 @@ enum LinkConsentAlert {
     static func makeImportAlert(source: URL, fileName: String) -> NSAlert {
         makeAlert(title: Localizable.App.ImportFromLinkTitle.localized,
                   message: Localizable.App.ImportFromLinkInfo.localized,
-                  details: "\(fileName.showingInvisibleCharacters)\n\n\(source.absoluteString.showingInvisibleCharacters)",
+                  // The URL comes first: the file name is up to the link and can look like another source.
+                  details: "\(source.absoluteString.showingInvisibleCharacters)\n\n\(fileName.showingInvisibleCharacters)",
                   actions: [Localizable.App.ImportFromLinkAction.localized])
     }
 
