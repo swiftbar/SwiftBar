@@ -4,6 +4,16 @@ import WebKit
 
 @testable import SwiftBar
 
+/// CPU time of the current thread, which other processes do not add to. The
+/// fastest of several runs leaves out one-time costs.
+func cpuTime(_ body: () -> Any) -> Double {
+    (0 ..< 5).map { _ in
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        _ = body()
+        return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+    }.min() ?? 0
+}
+
 private func rgba(_ color: NSColor?) -> [Int]? {
     guard let color else { return nil }
     return [color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent].map { Int(($0 * 255).rounded()) }
@@ -21,6 +31,13 @@ struct MenuParameterParsingTests {
         ("param1 = a=b", ["param1": "a=b"]),
         ("param1= 'a=b' param2=c", ["param1": "a=b", "param2": "c"]),
         ("image= abc= size=3", ["image": "abc=", "size": "3"]),
+        ("param1= QUJD=", ["param1": "QUJD="]),
+        ("param1= QUI= param2= QQ== param3=c", ["param1": "QUI=", "param2": "QQ==", "param3": "c"]),
+        ("param1= --flag=value param2=b", ["param1": "--flag=value", "param2": "b"]),
+        ("param1= -x=1", ["param1": "-x=1"]),
+        ("param1= 9a=1 param2= _b=2", ["param1": "9a=1", "param2": "_b=2"]),
+        ("tooltip= sfcolor2= color=red", ["tooltip": "", "sfcolor2": "", "color": "red"]),
+        ("tooltip= size = 12", ["tooltip": "", "size": "12"]),
         ("param1=\"a \\\" b\" param2='é 🌍' param3=ü", ["param1": "a \\\" b", "param2": "é 🌍", "param3": "ü"]),
         ("param1='open", ["param1": "open"]),
     ])
@@ -28,12 +45,34 @@ struct MenuParameterParsingTests {
         #expect(MenuLineParameters.getParams(from: line) == expected)
     }
 
-    @Test func parsingLargeImagesIsFast() {
-        let line = "Image | image=" + String(repeating: "iVBORw0K", count: 250_000)
-        let start = Date()
-        let params = MenuLineParameters(line: line)
-        #expect(Date().timeIntervalSince(start) < 1)
-        #expect(params.params["image"]?.utf8.count == 2_000_000)
+    @Test func parsingCostGrowsLinearlyWithImageSize() {
+        func line(units: Int) -> String {
+            "Image | image=" + String(repeating: "iVBORw0K", count: units)
+        }
+        let small = line(units: 25000), large = line(units: 200_000)
+        #expect(MenuLineParameters(line: large).params["image"]?.utf8.count == 1_600_000)
+        // 8 times the input: about 8 times the work, against 64 if quadratic.
+        #expect(cpuTime { MenuLineParameters(line: large) } < 24 * cpuTime { MenuLineParameters(line: small) })
+    }
+
+    @Test(arguments: ["nan", "inf", "-inf", "-5", "0", "1e9", "99999999999999999999", "wide"])
+    func invalidWebViewDimensionsUseTheDefaults(value: String) {
+        let params = MenuLineParameters(line: "A | webvieww=\(value) webviewh=\(value)")
+        #expect(params.webViewWidth == 500)
+        #expect(params.webViewHeight == 400)
+    }
+
+    @Test func validDimensionsAndAlignmentAreKept() {
+        let params = MenuLineParameters(line: "A | webvieww=640 webviewh=480 valign=-1.5")
+        #expect(params.webViewWidth == 640)
+        #expect(params.webViewHeight == 480)
+        #expect(params.valign == -1.5)
+        #expect(MenuLineParameters(line: "A | valign=0").valign == 0)
+    }
+
+    @Test(arguments: ["nan", "inf", "-inf", "1e9", "-5000", "up"])
+    func invalidAlignmentIsIgnored(value: String) {
+        #expect(MenuLineParameters(line: "A | valign=\(value)").valign == nil)
     }
 
     @Test func sizesAcceptDecimalsAndRejectInvalidValues() {
@@ -165,12 +204,13 @@ struct TitleTokenTests {
         }
     }
 
-    @Test func emojifyIsLinear() {
-        let text = String(repeating: "12:30 :smile: ", count: 50000)
-        let start = Date()
-        let result = text.emojify()
-        #expect(Date().timeIntervalSince(start) < 1)
-        #expect(result == String(repeating: "12:30 😄 ", count: 50000))
+    @Test func emojifyDoesNotScanTheTextOncePerEmoji() {
+        let text = String(repeating: "12:30 :smile: ", count: 5000)
+        #expect(text.emojify() == String(repeating: "12:30 😄 ", count: 5000))
+        // Measured against scanning for a tenth of the known tokens.
+        let tokens = emoji.keys.prefix(emoji.count / 10)
+        let scans = cpuTime { tokens.map { text.replacingOccurrences(of: $0, with: "") } }
+        #expect(cpuTime { text.emojify() } < scans)
     }
 
     @Test func symbolColorsSkipTextThatIsNotASymbol() throws {

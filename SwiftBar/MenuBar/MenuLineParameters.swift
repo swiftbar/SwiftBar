@@ -86,7 +86,7 @@ struct MenuLineParameters: Codable, Equatable {
             // sides, `key = a=b`, the author spaces out the equals sign and
             // the next word is the value.
             if currentPos > valueSearchStart, !blankBeforeEquals,
-               startsParameter(bytes, at: currentPos, afterKey: keyString)
+               startsParameter(bytes, at: currentPos)
             {
                 params[keyString] = ""
                 continue
@@ -141,31 +141,55 @@ struct MenuLineParameters: Codable, Equatable {
     }
 
     /// Whether the word at `start` is the `key=` of another parameter rather
-    /// than a value that merely contains an equals sign, such as a URL.
-    private static func startsParameter(_ bytes: [UInt8], at start: Int, afterKey key: String) -> Bool {
+    /// than a value that merely contains an equals sign, such as a URL, a
+    /// `--flag=value` argument or padded base64.
+    private static func startsParameter(_ bytes: [UInt8], at start: Int) -> Bool {
+        guard start < bytes.count, isASCIILetter(bytes[start]) else { return false }
         var pos = start
         while pos < bytes.count, isParameterNameByte(bytes[pos]) {
             pos += 1
         }
-        guard pos > start else { return false }
+        let nameEnd = pos
         while pos < bytes.count, isBlank(bytes[pos]) {
             pos += 1
         }
         guard pos < bytes.count, bytes[pos] == equalsSign else { return false }
-        if ["image", "templateimage", "sfconfig"].contains(key) {
-            // The word can be base64 ending in `=` padding.
-            return pos + 1 < bytes.count && bytes[pos + 1] != equalsSign && !isBlank(bytes[pos + 1])
+        let next = pos + 1
+        if next < bytes.count, bytes[next] == equalsSign {
+            return false
+        }
+        if pos == nameEnd, next == bytes.count || isBlank(bytes[next]) {
+            // `word=` is either base64 padding or one more empty parameter.
+            // Only a documented name makes it the latter.
+            let name = String(decoding: bytes[start ..< nameEnd], as: UTF8.self).lowercased()
+            return parameterNames.contains(name.trimmingCharacters(in: .decimalDigits))
         }
         return true
     }
 
-    private static func isParameterNameByte(_ byte: UInt8) -> Bool {
+    /// Documented names, without the index of `param1` or `sfcolor2`.
+    private static let parameterNames: Set<String> = [
+        "alternate", "ansi", "badge", "bash", "checked", "color", "dropdown", "emojize", "fold", "font",
+        "href", "image", "length", "md", "param", "refresh", "sfcolor", "sfconfig", "sfimage", "sfsize",
+        "sfvalue", "shell", "shortcut", "size", "stdin", "symbolize", "templateimage", "terminal", "tooltip",
+        "trim", "valign", "webview", "webviewh", "webvieww", "width", "height", "zoom",
+    ]
+
+    private static func isASCIILetter(_ byte: UInt8) -> Bool {
         switch byte {
-        case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "A") ... UInt8(ascii: "Z"),
-             UInt8(ascii: "0") ... UInt8(ascii: "9"), UInt8(ascii: "_"), UInt8(ascii: "-"):
+        case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "A") ... UInt8(ascii: "Z"):
             true
         default:
             false
+        }
+    }
+
+    private static func isParameterNameByte(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "0") ... UInt8(ascii: "9"), UInt8(ascii: "_"), UInt8(ascii: "-"):
+            true
+        default:
+            isASCIILetter(byte)
         }
     }
 
@@ -465,13 +489,19 @@ struct MenuLineParameters: Codable, Equatable {
     }
 
     var webViewHeight: CGFloat {
-        guard let sizeStr = params["webviewh"], let pSize = Int(sizeStr) else { return 400 }
-        return CGFloat(pSize)
+        number(for: "webviewh", in: Self.webViewDimensions) ?? 400
     }
 
     var webViewWidth: CGFloat {
-        guard let sizeStr = params["webvieww"], let pSize = Int(sizeStr) else { return 500 }
-        return CGFloat(pSize)
+        number(for: "webvieww", in: Self.webViewDimensions) ?? 500
+    }
+
+    private static let webViewDimensions: ClosedRange<Double> = 1 ... 10000
+
+    /// A range check also rejects `nan` and `inf`.
+    private func number(for key: String, in range: ClosedRange<Double>) -> CGFloat? {
+        guard let value = params[key].flatMap(Double.init), range.contains(value) else { return nil }
+        return CGFloat(value)
     }
 
     var webViewZoom: CGFloat {
@@ -521,8 +551,7 @@ struct MenuLineParameters: Codable, Equatable {
     var valign: CGFloat? {
         // Parse vertical alignment offset parameter
         // Positive values move text down, negative values move text up
-        guard let valignStr = params["valign"], let offset = Float(valignStr) else { return nil }
-        return CGFloat(offset)
+        number(for: "valign", in: -100 ... 100)
     }
 
     var sfvalue: Double? {

@@ -5,10 +5,10 @@ import Testing
 @testable import SwiftBar
 
 @MainActor
-private func makeMenuBarItem(type: PluginType = .Executable, metadata: PluginMetadata? = nil) -> (item: MenubarItem, plugin: TestPlugin) {
+private func makeMenuBarItem(type: PluginType = .Executable, metadata: PluginMetadata? = nil, menu: NSMenu = NSMenu(title: "")) -> (item: MenubarItem, plugin: TestPlugin) {
     let plugin = TestPlugin(id: "menu-update-\(UUID().uuidString)", file: "/tmp/menu-update.5s.sh", type: type, content: nil, lastState: .Success)
     plugin.metadata = metadata
-    let item = MenubarItem(title: "Test", statusBarMenu: NSMenu(title: ""))
+    let item = MenubarItem(title: "Test", statusBarMenu: menu)
     item.plugin = plugin
     item.statusBarMenu.delegate = item
     return (item, plugin)
@@ -70,6 +70,26 @@ struct MenuRecoveryTests {
         item._updateMenu(content: "Title\n---\nBody")
         #expect(item.barItem.button?.attributedTitle.string == "Title")
         #expect(pluginRows(item) == ["---", "---", "Body"])
+    }
+}
+
+@MainActor
+struct AlwaysVisibleTitleTests {
+    @Test func emptyFirstOutputShowsThePluginName() async throws {
+        let plugin = TestPlugin(id: "always-visible-\(UUID().uuidString)", file: "/tmp/always-visible.5s.sh", name: "Always Visible",
+                                content: "...")
+        plugin.metadata = PluginMetadata(alwaysVisible: true)
+        let item = MenubarItem(title: "Test", plugin: plugin)
+        try await waitForPluginCondition { item.titleLines == ["..."] }
+        plugin.lastState = .Success
+        plugin.content = ""
+        plugin.contentUpdatePublisher.send("")
+        try await waitForPluginCondition { item.titleLines != ["..."] }
+        #expect(item.barItem.button?.attributedTitle.string == "Always Visible")
+        #expect(item.barItem.isVisible)
+        item._updateMenu(content: "Title")
+        item._updateMenu(content: "")
+        #expect(item.barItem.button?.attributedTitle.string == "Title")
     }
 }
 
@@ -376,18 +396,40 @@ struct MenuPopoverTests {
     }
 }
 
+/// Counts the items a menu hands out, the work that index lookups repeat.
+private final class LookupCountingMenu: NSMenu {
+    var lookupCount = 0
+
+    override var items: [NSMenuItem] {
+        get {
+            let items = super.items
+            lookupCount += items.count
+            return items
+        }
+        set { super.items = newValue }
+    }
+
+    override func item(at index: Int) -> NSMenuItem? {
+        lookupCount += 1
+        return super.item(at: index)
+    }
+}
+
 @MainActor
 struct MenuUpdatePerformanceTests {
     private func content(_ version: Int, rows: Int = 1000) -> String {
         "Title\n---\n" + (0 ..< rows).map { "Row\($0): \(version)" }.joined(separator: "\n")
     }
 
-    @Test func thousandChangedRowsUpdateQuickly() {
-        let (item, _) = makeMenuBarItem()
+    @Test func changedRowsAreLocatedInLinearTime() {
+        let menu = LookupCountingMenu(title: "")
+        let (item, _) = makeMenuBarItem(menu: menu)
         item._updateMenu(content: content(1))
-        let start = Date()
+        menu.lookupCount = 0
         item._updateMenu(content: content(2))
-        #expect(Date().timeIntervalSince(start) < 0.5)
+        // A few passes over 1,000 rows; searching from the top for every row takes 500 or more.
+        #expect(menu.lookupCount > 0)
+        #expect(menu.lookupCount < 20 * 1000)
         #expect(pluginRows(item) == ["---", "---"] + (0 ..< 1000).map { "Row\($0): 2" })
     }
 
@@ -404,9 +446,7 @@ struct MenuUpdatePerformanceTests {
         let lines = ["---"] + (0 ..< 200).map { "Row\($0) | tooltip=\(image)" }
         let tree = MenuItemNode.buildMenuTree(from: lines)
         let copies = lines.map { String(decoding: Array($0.utf8), as: UTF8.self) }
-        let start = Date()
         let updated = MenuItemNode.buildMenuTree(from: copies, reusing: tree)
-        #expect(Date().timeIntervalSince(start) < 1)
         #expect(updated == tree)
         #expect(updated.map(\.params) == tree.map(\.params))
         // Reused parameters share the storage of the previous parse.
@@ -414,7 +454,7 @@ struct MenuUpdatePerformanceTests {
             var value = node.params.params["tooltip"] ?? ""
             return value.withUTF8 { UnsafeRawPointer($0.baseAddress) }
         }
-        #expect(address(updated[1]) == address(tree[1]))
+        #expect(updated.dropFirst().map(address) == tree.dropFirst().map(address))
     }
 
     @Test func parsedValuesFollowChangedLines() {

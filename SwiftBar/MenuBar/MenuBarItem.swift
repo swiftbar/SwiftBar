@@ -754,8 +754,8 @@ extension MenubarItem {
             disableTitleCycle()
             removeHotKeys()
             if plugin?.metadata?.alwaysVisible == true {
-                if titleLines == ["􀇾"] {
-                    // The error is over, and there is no title to replace its icon
+                if titleLines.isEmpty || titleLines == ["􀇾"] || titleLines == ["..."] {
+                    // The error or loading placeholder is outdated, and there is no title to replace it
                     titleLines = [plugin?.name ?? ""]
                     setMenuTitle(title: currentTitleLine)
                 }
