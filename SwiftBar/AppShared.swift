@@ -148,6 +148,12 @@ struct LinkCommand: Codable, Hashable {
     let command: String
     let arguments: [String]
 
+    /// Compares bytes, because String equality treats some other characters as `;` or a backtick.
+    static func == (lhs: LinkCommand, rhs: LinkCommand) -> Bool {
+        lhs.kind == rhs.kind && lhs.command.utf8.elementsEqual(rhs.command.utf8) &&
+            lhs.arguments.elementsEqual(rhs.arguments) { $0.utf8.elementsEqual($1.utf8) }
+    }
+
     /// The exact command, one argument per line. Nothing in it can pass as
     /// another argument, change the text direction or stay invisible.
     var displayText: String {

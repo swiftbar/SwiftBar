@@ -164,6 +164,20 @@ struct LinkHandlingTests {
         }
     }
 
+    @Test func rememberedCommandsDoNotMatchLookalikeCharacters() async {
+        var decision = LinkCommandApproval.Decision.alwaysAllow
+        await withPrompt({ _ in decision }) {
+            // U+037E equals `;` and U+1FEF equals a backtick for String.
+            let id = UUID().uuidString
+            let approval = LinkCommandApproval.shared
+            #expect(approval.isAllowed(LinkCommand(kind: .bash, command: "\(id)\u{37E}", arguments: ["\u{1FEF}"])))
+            decision = .cancel
+            #expect(approval.isAllowed(LinkCommand(kind: .bash, command: "\(id)\u{37E}", arguments: ["\u{1FEF}"])))
+            #expect(!approval.isAllowed(LinkCommand(kind: .bash, command: "\(id);", arguments: ["\u{1FEF}"])))
+            #expect(!approval.isAllowed(LinkCommand(kind: .bash, command: "\(id)\u{37E}", arguments: ["`"])))
+        }
+    }
+
     @Test func menuCommandsAskOnlyForLinkContent() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
