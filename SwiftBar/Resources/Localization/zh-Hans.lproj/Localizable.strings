@@ -104,6 +104,7 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "打开菜单栏设置";
 "APP_DISMISS" = "关闭";
 "APP_QUIT" = "退出 SwiftBar";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "插件运行时间超过了 <seconds> 秒的时限，已被停止。";
 "OK" = "确定";
 "CANCEL" = "取消";
 

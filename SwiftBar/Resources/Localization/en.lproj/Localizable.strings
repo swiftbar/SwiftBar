@@ -104,6 +104,7 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Open Menu Bar Settings";
 "APP_DISMISS" = "Dismiss";
 "APP_QUIT" = "Quit SwiftBar";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "The plugin was stopped because it ran longer than its timeout of <seconds> seconds.";
 "OK" = "OK";
 "CANCEL" = "Cancel";
 

@@ -85,6 +85,7 @@ protocol Plugin: AnyObject {
     var error: Error? { get set }
     var debugInfo: PluginDebugInfo { get set }
     var refreshEnv: [String: String] { get set }
+    var env: [String: String] { get }
     func refresh(reason: PluginRefreshReason)
     func enable()
     func disable()
@@ -92,7 +93,8 @@ protocol Plugin: AnyObject {
     func terminate()
     func invoke() -> String?
     /// Capture mutable request state before an invocation enters the worker queue.
-    func prepareInvocation(isCurrent: @escaping () -> Bool) -> () -> String?
+    /// Stopping `run` ends the script it launched, or keeps it from launching at all.
+    func prepareInvocation(run: ScriptRun, isCurrent: @escaping () -> Bool) -> () -> String?
     func makeScriptExecutable(file: String)
     func refreshPluginMetadata()
     func writeStdin(_ input: String) throws
@@ -121,7 +123,7 @@ extension TimerArmingPlugin {
 }
 
 extension Plugin {
-    func prepareInvocation(isCurrent: @escaping () -> Bool) -> () -> String? {
+    func prepareInvocation(run _: ScriptRun, isCurrent: @escaping () -> Bool) -> () -> String? {
         { [weak self] in
             guard isCurrent() else { return nil }
             return self?.invoke()
@@ -192,8 +194,13 @@ extension Plugin {
     }
 
     func makeScriptExecutable(file: String) {
-        guard prefs.makePluginExecutable else { return }
-        _ = try? runScript(to: "chmod", args: ["+x", "\(file.escaped())"])
+        guard prefs.makePluginExecutable, !FileManager.default.isExecutableFile(atPath: file) else { return }
+        var info = stat()
+        guard stat(file, &info) == 0, chmod(file, info.st_mode & 0o7777 | 0o111) == 0 else {
+            os_log("Failed to make plugin executable %{public}@: %{public}@",
+                   log: Log.plugin, type: .error, file, String(cString: strerror(errno)))
+            return
+        }
     }
 
     func refreshPluginMetadata() {
@@ -220,11 +227,6 @@ extension Plugin {
         // Only update if we got new metadata
         if let newMetadata = newMetadata {
             metadata = newMetadata
-
-            // Update refresh environment if needed
-            if !newMetadata.environment.isEmpty {
-                refreshEnv = newMetadata.environment
-            }
         }
     }
 
@@ -331,6 +333,10 @@ extension Plugin {
     }
 
     var env: [String: String] {
+        buildEnvironment()
+    }
+
+    func buildEnvironment(adding additionalVariables: [String: String] = [:]) -> [String: String] {
         var pluginEnv = [
             Environment.Variables.swiftBarPluginPath.rawValue: file,
             Environment.Variables.osAppearance.rawValue: AppShared.isDarkTheme ? "Dark" : "Light",
@@ -339,23 +345,28 @@ extension Plugin {
             Environment.Variables.swiftBarPluginRefreshReason.rawValue: lastRefreshReason.rawValue,
         ]
 
+        pluginEnv.merge(additionalVariables) { _, new in new }
+
         // Add metadata environment (contains defaults from script parsing)
         metadata?.environment.forEach { k, v in
             pluginEnv[k] = v
         }
 
-        // Add refreshEnv (from swiftbar.environment tag, may overlap with xbar.var defaults)
+        // Add xbar.var defaults, which win over the swiftbar.environment tag
+        let variables = metadata?.variables ?? []
+        pluginEnv.merge(PluginVariableStorage.buildEnvironment(variables: variables, userValues: [:])) { _, new in new }
+
+        // Add refreshEnv (values passed for a single run, e.g. URL parameters)
         for (k, v) in refreshEnv {
             pluginEnv[k] = v
         }
         refreshEnv.removeAll()
 
-        // Add xbar.var variables LAST - user values must take final precedence
-        if let variables = metadata?.variables, !variables.isEmpty {
+        // Add the values the user saved for xbar.var variables LAST - they must take final precedence
+        if !variables.isEmpty {
             let userValues = PluginVariableStorage.loadUserValues(pluginFile: file)
-            let varEnv = PluginVariableStorage.buildEnvironment(variables: variables, userValues: userValues)
-            for (k, v) in varEnv {
-                pluginEnv[k] = v
+            for variable in variables {
+                pluginEnv[variable.name] = userValues[variable.name] ?? pluginEnv[variable.name]
             }
         }
 

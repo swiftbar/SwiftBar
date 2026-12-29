@@ -63,6 +63,8 @@ class PackagedPlugin: TimerArmingPlugin {
     var cancellable: Set<AnyCancellable> = []
     var timerGeneration: UInt = 0
     var timerArmingEnabled = true
+    /// Set when terminate() ended a run before it finished, so that start() repeats it.
+    private var wasInterrupted = false
 
     let prefs = PreferencesStore.shared
 
@@ -196,12 +198,18 @@ class PackagedPlugin: TimerArmingPlugin {
         lastState = .Disabled
         stopTimerArming()
         disableTimer()
+        operation?.cancel()
+        wasInterrupted = false
         prefs.disabledPlugins.append(id)
     }
 
     func terminate() {
         stopTimerArming()
         disableTimer()
+        if let operation, !operation.isFinished, !operation.isCancelled {
+            wasInterrupted = true
+        }
+        operation?.cancel()
     }
 
     func enable() {
@@ -211,6 +219,11 @@ class PackagedPlugin: TimerArmingPlugin {
 
     func start() {
         beginTimerArmingCycle()
+        // lastUpdated already counts the interrupted run, so the schedule would skip it.
+        if wasInterrupted {
+            refresh(reason: .WakeFromSleep)
+            return
+        }
         if lastUpdated != nil {
             if let metadata, metadata.nextDate != nil {
                 refreshPluginMetadata()
@@ -246,6 +259,7 @@ class PackagedPlugin: TimerArmingPlugin {
         beginTimerArmingCycle()
         disableTimer()
         operation?.cancel()
+        wasInterrupted = false
 
         if reloadMetadata { refreshPluginMetadata() }
         lastRefreshReason = reason
@@ -254,18 +268,18 @@ class PackagedPlugin: TimerArmingPlugin {
     }
 
     func invoke() -> String? {
-        prepareInvocation(isCurrent: { true })()
+        prepareInvocation(run: ScriptRun(timeout: metadata?.timeout), isCurrent: { true })()
     }
 
-    func prepareInvocation(isCurrent: @escaping () -> Bool) -> () -> String? {
+    func prepareInvocation(run: ScriptRun, isCurrent: @escaping () -> Bool) -> () -> String? {
         onPluginMain {
             let environment = env
             let runInBash = metadata?.shouldRunInBash ?? true
             let command = mainExecutable.path
             let directory = packageDirectory.path
-            return prepareInvocation(isCurrent: isCurrent) {
+            return prepareInvocation(isCurrent: isCurrent, run: run) {
                 do {
-                    let output = try runScript(to: command, env: environment, workingDirectory: directory, runInBash: runInBash)
+                    let output = try runScript(to: command, env: environment, workingDirectory: directory, runInBash: runInBash, launchProcess: run.launch)
                     return PluginInvocationResult(content: output.out, errorOutput: output.err)
                 } catch {
                     return PluginInvocationResult(error: error, message: (error as? ShellOutError)?.message ?? error.localizedDescription)
@@ -281,32 +295,16 @@ class PackagedPlugin: TimerArmingPlugin {
     // MARK: - Environment
 
     var env: [String: String] {
-        var pluginEnv = [
-            Environment.Variables.swiftBarPluginPath.rawValue: file,
-            Environment.Variables.osAppearance.rawValue: AppShared.isDarkTheme ? "Dark" : "Light",
-            Environment.Variables.swiftBarPluginCachePath.rawValue: cacheDirectoryPath,
-            Environment.Variables.swiftBarPluginDataPath.rawValue: dataDirectoryPath,
-            Environment.Variables.swiftBarPluginRefreshReason.rawValue: lastRefreshReason.rawValue,
+        func path(of directory: String) -> String {
+            packageDirectory.appendingPathComponent(directory, isDirectory: true).path
+        }
+        return buildEnvironment(adding: [
             Environment.Variables.swiftBarPluginPackagePath.rawValue: packageDirectory.path,
-        ]
-
-        metadata?.environment.forEach { k, v in
-            pluginEnv[k] = v
-        }
-
-        for (k, v) in refreshEnv {
-            pluginEnv[k] = v
-        }
-        refreshEnv.removeAll()
-
-        if let variables = metadata?.variables, !variables.isEmpty {
-            let userValues = PluginVariableStorage.loadUserValues(pluginFile: file)
-            let varEnv = PluginVariableStorage.buildEnvironment(variables: variables, userValues: userValues)
-            for (k, v) in varEnv {
-                pluginEnv[k] = v
-            }
-        }
-
-        return pluginEnv
+            Environment.Variables.packageDir.rawValue: packageDirectory.path,
+            Environment.Variables.packageLibDir.rawValue: path(of: "lib"),
+            Environment.Variables.packageBinDir.rawValue: path(of: "bin"),
+            Environment.Variables.packageAssetsDir.rawValue: path(of: "assets"),
+            Environment.Variables.packageResourcesDir.rawValue: path(of: "resources"),
+        ])
     }
 }

@@ -104,6 +104,7 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Menubalkinstellingen openen";
 "APP_DISMISS" = "Sluiten";
 "APP_QUIT" = "Stop SwiftBar";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "De plug-in is gestopt omdat deze langer liep dan de tijdslimiet van <seconds> seconden.";
 "OK" = "OK";
 "CANCEL" = "Annuleer";
 
