@@ -111,14 +111,14 @@
 "OK" = "U redu";
 "CANCEL" = "Odustani";
 "APP_IMPORT_FROM_LINK_TITLE" = "Instalirati ovaj dodatak?";
-"APP_IMPORT_FROM_LINK_INFO" = "Poveznica traži da SwiftBar instalira „%@”. Dodatak može pokrenuti bilo koju naredbu na tvom Macu. Nastavi samo ako vjeruješ izvoru.";
+"APP_IMPORT_FROM_LINK_INFO" = "Poveznica traži da SwiftBar instalira dodatak naveden u nastavku. Dodatak može pokrenuti bilo koju naredbu na tvom Macu. Nastavi samo ako vjeruješ izvoru.";
 "APP_IMPORT_FROM_LINK_ACTION" = "Instaliraj";
 "APP_LINK_COMMAND_TITLE" = "Pokrenuti ovu naredbu?";
 "APP_LINK_COMMAND_INFO" = "Ova naredba dolazi iz poveznice, a ne iz instaliranog dodatka. Pokreni je samo ako vjeruješ izvoru poveznice.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Pokreni jednom";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Uvijek dopusti";
 "APP_LINK_PARAMETERS_TITLE" = "Proslijediti ove vrijednosti dodatku?";
-"APP_LINK_PARAMETERS_INFO" = "Poveznica želi osvježiti „%@” s ovim vrijednostima. Dodatak može pokrenuti vrijednost kao naredbu. Dopusti to samo ako vjeruješ izvoru poveznice.";
+"APP_LINK_PARAMETERS_INFO" = "Poveznica želi osvježiti dodatak naveden u nastavku s ovim vrijednostima. Dodatak može pokrenuti vrijednost kao naredbu. Dopusti to samo ako vjeruješ izvoru poveznice.";
 "APP_LINK_ALLOW_ONCE" = "Dopusti jednom";
 "APP_LINK_DETAILS_LENGTH" = "Broj znakova u tekstu: %d. Pomakni se da ga pročitaš cijelog.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Mapa dodataka nije pronađena";

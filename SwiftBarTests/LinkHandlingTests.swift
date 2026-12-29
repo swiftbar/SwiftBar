@@ -73,7 +73,9 @@ struct LinkHandlingTests {
         #expect(manager.importedURLs.map(\.absoluteString) == ["https://example.com/plugin.sh"])
     }
 
-    @Test(arguments: ["http://example.com/plugin.sh", "file:///etc/hosts", "ftp://example.com/plugin.sh", "https://example.com/", "https://example.com/a%252Fb.sh", "https:///plugin.sh", ""])
+    @Test(arguments: ["http://example.com/plugin.sh", "file:///etc/hosts", "ftp://example.com/plugin.sh", "https://example.com/", "https://example.com/a%252Fb.sh", "https:///plugin.sh", "",
+                      "https://github.com@evil.example/plugin.sh", "https://github.com:raw@evil.example/plugin.sh", "https://:x@evil.example/plugin.sh",
+                      "https://example.com/" + String(repeating: "a", count: 256)])
     func addPluginRejectsOtherSources(source: String) throws {
         let (app, manager) = makeApp()
         app.confirmPluginImport = { _, _ in Issue.record("Must not ask"); return true }
@@ -95,12 +97,65 @@ struct LinkHandlingTests {
         func details(_ alert: NSAlert) -> String? { ((alert.accessoryView as? LinkConsentDetailsView)?.scrollView.documentView as? NSTextView)?.string }
 
         #expect(details(runAlert) == "/bin/sh\n[1] -c\n[2] echo a\\u{A}[3] fake \\u{202E}x")
-        #expect(details(importAlert) == "https://example.com/a.sh")
-        #expect(importAlert.informativeText.contains("a.sh"))
+        #expect(details(importAlert) == "a.sh\n\nhttps://example.com/a.sh")
         #expect(runAlert.buttons.map(\.title) == [Localizable.App.CancelButton.localized, Localizable.App.LinkCommandRunOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
         for alert in [runAlert, importAlert] {
             #expect(alert.buttons.map(\.keyEquivalent) == ["\r"] + alert.buttons.dropFirst().map { _ in "" })
         }
+    }
+
+    /// The three alerts, with hostile text in every place a link or a plugin controls.
+    private func makeAlerts(text: String = "x") throws -> [NSAlert] {
+        [LinkConsentAlert.makeRunAlert(for: LinkCommand(kind: .bash, command: text, arguments: [text])),
+         LinkConsentAlert.makeParameterAlert(for: LinkParameterRequest(pluginID: text, pluginName: text + "2", parameters: ["CITY": text])),
+         LinkConsentAlert.makeImportAlert(source: try #require(URL(string: "https://example.com/\(text)")), fileName: text)]
+    }
+
+    @Test func textFromLinksStaysInTheScrollingArea() throws {
+        let text = String(repeating: "word", count: 2000)
+        for (alert, plain) in zip(try makeAlerts(text: text), try makeAlerts()) {
+            #expect(alert.messageText == plain.messageText)
+            #expect(alert.informativeText == plain.informativeText)
+            #expect(!alert.informativeText.contains("%"))
+            let view = try #require(alert.accessoryView as? LinkConsentDetailsView)
+            #expect((view.scrollView.documentView as? NSTextView)?.string.contains(text) == true)
+            #expect(view.frame.height < LinkConsentDetailsView.maximumTextHeight + 60)
+        }
+    }
+
+    /// Runs the alerts for a moment, because AppKit chooses the focus while it shows them.
+    @Test func cancelHasTheInitialFocusOfShownAlerts() throws {
+        // Keyboard navigation, as set in System Settings.
+        let key = "AppleKeyboardUIMode"
+        UserDefaults.standard.set(2, forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        for alert in try makeAlerts() {
+            var focused: NSResponder?
+            var reachable: [NSView] = []
+            let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
+                focused = alert.window.firstResponder
+                var view = focused as? NSView
+                for _ in 0 ..< 8 {
+                    view = view?.nextValidKeyView
+                    if let view { reachable.append(view) }
+                }
+                NSApp.stopModal(withCode: .cancel)
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            alert.runModal()
+            timer.invalidate()
+            alert.window.orderOut(nil)
+            #expect(focused === alert.buttons[0])
+            for button in alert.buttons.dropFirst() { #expect(reachable.contains(button)) }
+        }
+    }
+
+    @Test(arguments: [("a b", "a b"), ("\\u{A}", "\\\\u{A}"), ("a\nb", "a\\u{A}b"), ("\u{3164}", "\\u{3164}"), ("\u{115F}\u{1160}", "\\u{115F}\\u{1160}"),
+                      ("\u{FFA0}", "\\u{FFA0}"), ("\u{2800}", "\\u{2800}"), ("a\u{FE0F}", "a\\u{FE0F}"), ("a\u{FE00}", "a\\u{FE00}"), ("a\u{E0100}", "a\\u{E0100}"),
+                      ("1\u{FE0F}", "1\\u{FE0F}"), ("\u{2764}\u{FE0F}", "\u{2764}\u{FE0F}"), ("\u{2764}\u{FE0F}\u{FE0F}", "\u{2764}\u{FE0F}\\u{FE0F}"),
+                      ("\u{1F600}", "\u{1F600}"), ("\u{1F600}\u{FE0F}", "\u{1F600}\\u{FE0F}"), ("é ж 中", "é ж 中")])
+    func invisibleCharactersAreShown(text: String, expected: String) {
+        #expect(Array(text.showingInvisibleCharacters.utf8) == Array(expected.utf8))
     }
 
     @Test func escapeCancelsWhereverTheFocusIs() throws {
@@ -349,6 +404,28 @@ struct LinkHandlingTests {
         #expect(manager.ephemeralPlugins.map(\.id) == ["free"])
     }
 
+    @Test func linksCannotImpersonateAnInstalledPlugin() throws {
+        let (app, manager) = makeApp()
+        let plugin = TestPlugin(id: "/plugins/Weather.1h.sh", file: "/plugins/Weather.1h.sh", name: "Weather")
+        manager.plugins = [plugin]
+        for name in ["Weather", "weather", "WEATHER.1H.SH", "/PLUGINS/weather.1h.sh"] {
+            try open("swiftbar://setephemeralplugin?name=\(name)&content=fake", in: app)
+            #expect(manager.plugins.count == 1)
+        }
+
+        // Content that was there before the plugin does not hide it, and stays editable.
+        let older = EphemeralPlugin(id: "weather", content: "old", exitAfter: 0)
+        older.isFromLink = true
+        manager.plugins = [older, plugin]
+        for name in ["weather", "Weather.1h.sh"] { #expect(manager.getPluginByNameOrID(identifier: name) === plugin) }
+        try open("swiftbar://refreshplugin?name=weather", in: app)
+        #expect(plugin.refreshReasons == [.URLScheme])
+        try open("swiftbar://setephemeralplugin?name=weather&content=updated", in: app)
+        #expect(older.content == "updated")
+        manager.plugins = [older]
+        #expect(manager.getPluginByNameOrID(identifier: "Weather") === older)
+    }
+
     @Test func emptyContentForAnUnknownNameIsIgnored() throws {
         let (app, manager) = makeApp()
         try open("swiftbar://setephemeralplugin?name=unknown&content=", in: app)
@@ -407,7 +484,11 @@ struct LinkHandlingTests {
         var decision = LinkCommandApproval.Decision.cancel
         try await withPrompt({ _ in prompts += 1; return decision }) {
             await click()
-            #expect(prompts == 1)
+            try await waitForPluginCondition { prompts == 1 }
+            // Long enough for a command that was started by mistake.
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!FileManager.default.fileExists(atPath: output.path))
+            #expect(plugin.refreshReasons.isEmpty)
             decision = .runOnce
             await click()
             try await waitForPluginCondition { FileManager.default.fileExists(atPath: output.path) }
@@ -415,6 +496,83 @@ struct LinkHandlingTests {
             try await waitForPluginCondition { !plugin.refreshReasons.isEmpty }
             #expect(plugin.refreshReasons == [.NotificationAction])
         }
+    }
+
+    /// Plugins depend on the main queue, so it has to work while the user decides.
+    @Test func mainQueueKeepsRunningDuringNotificationAlerts() async throws {
+        let (app, manager) = makeApp()
+        let plugin = TestPlugin(id: "target", file: "/tmp/target.sh")
+        manager.plugins = [plugin]
+        func click(_ command: String) throws {
+            let params = try #require(notificationCommandParameters(from: ["bash": command, "terminal": "false"]))
+            let payload: [AnyHashable: Any] = [SystemNotificationName.pluginID: plugin.id, SystemNotificationName.command: try #require(params.json)]
+            app.handleNotificationResponse(userInfo: payload) { events.append("completed \(command)") }
+        }
+        var events: [String] = []
+        try await withPrompt({ command in
+            events.append("asked \(command.command)")
+            if command.command == "first" { MainActor.assumeIsolated { try? click("second") } }
+            var isServiced = false
+            DispatchQueue.main.async { isServiced = true }
+            let deadline = Date().addingTimeInterval(2)
+            while !isServiced, Date() < deadline { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+            events.append(isServiced ? "serviced" : "blocked")
+            return .cancel
+        }) {
+            try click("first")
+            try await waitForPluginCondition { events.count == 6 }
+        }
+        #expect(events == ["completed first", "asked first", "completed second", "serviced", "asked second", "serviced"])
+    }
+
+    @Test func linksWaitForTheAlertOfAMenuCommand() async throws {
+        let (plugin, root) = try makePlugin("echo $CITY\n")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, manager) = makeApp()
+        manager.plugins = [plugin]
+        let ephemeral = EphemeralPlugin(id: UUID().uuidString, content: "title", exitAfter: 0)
+        ephemeral.isFromLink = true
+        let item = MenubarItem(title: "test", plugin: ephemeral)
+        defer { item.hide() }
+        let command = MenuLineParameters(line: "Run | bash=/usr/bin/true terminal=false")
+
+        var events: [String] = []
+        try await withParameterPrompt({ _ in
+            events.append("link")
+            // A menu command cannot wait, so it is declined without an alert.
+            events.append(MainActor.assumeIsolated { item.performItemAction(params: command) } ? "ran" : "declined")
+            return .runOnce
+        }) {
+            try await withPrompt({ _ in
+                events.append("menu")
+                MainActor.assumeIsolated { try? self.open("swiftbar://refreshplugin?name=target&CITY=Paris", in: app) }
+                events.append("menu closed")
+                return .runOnce
+            }) {
+                #expect(item.performItemAction(params: command))
+                #expect(events == ["menu", "menu closed"])
+                try await waitForPluginCondition { !plugin.refreshReasons.isEmpty }
+            }
+        }
+        #expect(events == ["menu", "menu closed", "link", "declined"])
+        #expect(plugin.refreshEnv == ["CITY": "Paris"])
+    }
+
+    @Test func lookalikeRequestsAreNotRepeats() {
+        // U+037E equals `;` for String.
+        func request(_ id: String, _ name: String, _ value: String) -> LinkParameterRequest { .init(pluginID: id, pluginName: name, parameters: ["CITY": value]) }
+        #expect(request("a", "b", "c") == request("a", "b", "c"))
+        #expect(request("a", "b", ";") != request("a", "b", "\u{37E}"))
+        #expect(request("a", ";", "c") != request("a", "\u{37E}", "c"))
+        #expect(request(";", "b", "c") != request("\u{37E}", "b", "c"))
+        #expect(request("a", "b", "c") != .init(pluginID: "a", pluginName: "b", parameters: ["CITY": "c", "UNIT": "d"]))
+
+        let queue = LinkConsentQueue()
+        var handled = 0
+        queue.perform(key: ["first"]) {
+            for value in [";", "\u{37E}", ";"] { queue.perform(key: [request("a", "b", value)]) { handled += 1 } }
+        }
+        #expect(handled == 2)
     }
 
     @Test(arguments: [("mailto:someone@example.com", true), ("myapp:open", true), ("https://example.com", true),
@@ -429,12 +587,22 @@ struct LinkHandlingTests {
     @Test(arguments: ["BASH_ENV", "ENV", "BASH_FUNC_ls%%", "SHELLOPTS", "BASHOPTS", "PS4", "PROMPT_COMMAND", "IFS", "CDPATH", "ZDOTDIR", "PATH", "path",
                       "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONSTARTUP", "NODE_OPTIONS", "RUBYOPT", "GEM_HOME", "BUNDLE_GEMFILE", "PERL5OPT", "LUA_INIT",
                       "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PHPRC", "GIT_SSH_COMMAND", "SSH_AUTH_SOCK", "EDITOR", "VISUAL", "PAGER",
-                      "MY_PRELOAD", "bash_env", "DEVELOPER_DIR", "SWIFTBAR_PLUGIN_PATH", "OS_APPEARANCE", "PACKAGE_DIR", "Name", "plugin", "INDEX",
+                      "MY_PRELOAD", "MallocStackLogging", "MallocLogFile", "bash_env", "DEVELOPER_DIR", "SWIFTBAR_PLUGIN_PATH", "OS_APPEARANCE", "PACKAGE_DIR", "Name", "plugin", "INDEX",
                       "existing_variable", "1ABC", "A-B", "A B", "", "É"])
     func unsafeRefreshParametersAreDropped(name: String) throws {
         let (plugin, root) = try makePlugin("# \(name)\n")
         defer { try? FileManager.default.removeItem(at: root) }
         #expect(passedVariables(from: [name: "x"], for: plugin, environment: ["EXISTING_VARIABLE": "1"]).isEmpty)
+    }
+
+    /// The names are in the plugin or listed by it, so only the name rule can drop them.
+    @Test(arguments: ["1ABC", "9", "007_agent", "A-B", "A B", "A=B", "A\nB", "É", "CITÉ", "A.B", ""])
+    func namesThatAreNoVariablesAreDropped(name: String) throws {
+        let (plugin, root) = try makePlugin("echo 1ABC 9 007_agent CITY\n")
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(passedVariables(from: [name: "x"], for: plugin).isEmpty)
+        plugin.metadata = PluginMetadata(refreshParams: [name, "CITY"])
+        #expect(passedVariables(from: [name: "x", "CITY": "x"], for: plugin) == ["CITY": "x"])
     }
 
     /// Everything that can reach the plugin, listed or with consent.
@@ -671,10 +839,11 @@ struct LinkHandlingTests {
     }
 
     @Test func parameterAlertShowsPluginNamesAndValues() {
-        let request = LinkParameterRequest(pluginID: "a", pluginName: "Weather", parameters: ["CITY": "Paris\nUNIT=x", "B": "2"])
+        let request = LinkParameterRequest(pluginID: "/plugins/weather.1h.sh", pluginName: "Weather", parameters: ["CITY": "Paris\nUNIT=x", "B": "2"])
         let alert = LinkConsentAlert.makeParameterAlert(for: request)
-        #expect(alert.informativeText.contains("Weather"))
-        #expect(request.displayText == "B=2\nCITY=Paris\\u{A}UNIT=x")
+        // Another plugin can have the same name.
+        #expect(((alert.accessoryView as? LinkConsentDetailsView)?.scrollView.documentView as? NSTextView)?.string == request.displayText)
+        #expect(request.displayText == "Weather (/plugins/weather.1h.sh)\n\nB=2\nCITY=Paris\\u{A}UNIT=x")
         #expect(alert.buttons.map(\.title) == [Localizable.App.CancelButton.localized, Localizable.App.LinkAllowOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
         #expect(alert.buttons[0].keyEquivalent == "\r")
     }

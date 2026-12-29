@@ -25,6 +25,8 @@ func pluginSourceFromLink(_ url: URL) -> (url: URL, fileName: String)? {
           let sourceURL = URL(string: source),
           sourceURL.scheme?.lowercased() == "https",
           sourceURL.host?.isEmpty == false,
+          // `https://example.com@evil.example/` looks like another host.
+          sourceURL.user == nil, sourceURL.password == nil,
           let fileName = importedPluginFileName(for: sourceURL)
     else { return nil }
     return (sourceURL, fileName)
@@ -92,7 +94,7 @@ enum RefreshLinkEnvironment {
     ]
 
     private static let reservedPrefixes = [
-        "SWIFTBAR_", "BASH", "ZSH_", "FISH_", "__", "LD_", "DYLD_", "MALLOC_", "OBJC_", "XCRUN_", "PYTHON",
+        "SWIFTBAR_", "BASH", "ZSH_", "FISH_", "__", "LD_", "DYLD_", "MALLOC", "OBJC_", "XCRUN_", "PYTHON",
         "NODE_", "NPM_", "DENO_", "BUN_", "RUBY", "GEM_", "BUNDLE_", "PERL", "LUA_", "PHP", "JULIA_", "DOTNET_", "CORECLR_",
         "GIT_CONFIG",
     ]

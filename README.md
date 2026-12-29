@@ -52,7 +52,7 @@ With the first launch, Swiftbar will ask you to set the `Plugin Folder`. SwiftBa
 
 **Important**:
 * hidden folders are ignored
-* nested folders are traversed by SwiftBar, including symlinks. A symlinked folder is skipped if it would bring the total to 50 files or more
+* nested folders are traversed by SwiftBar, including symlinks. A symlinked folder is skipped if it would bring the total to 50 files or more, and is looked at again with the next change in the `Plugin Folder`
 * `.swiftbarignore` file in the `Plugin Folder` is supported, you can use it to exclude files and folders from being imported as plugins. It has one pattern per line, and lines that start with `#` are comments. A pattern matches a file or folder by its name or by its path relative to the `Plugin Folder`:
   * `*` and `?` match within one path component, `**` matches across folders: `*.md`, `sub/**`, `**/helper.sh`
   * a folder name excludes the folder with everything in it: `lib`, or `lib/` to match only folders
@@ -339,7 +339,7 @@ Some notes:
 | enableplugin | `name` or `plugin` plugin [name](#plugin-naming) | Enable plugin by name | `swiftbar://enableplugin?name=myplugin` |
 | disableplugin | `name` or `plugin` plugin [name](#plugin-naming) | Disable plugin by name | `swiftbar://disableplugin?name=myplugin` |
 | toggleplugin | `name` or `plugin` plugin [name](#plugin-naming) | Toggle(enable\disable) plugin by name | `swiftbar://toggleplugin?name=myplugin` |
-| addplugin | `src` source URL to plugin file, `https` only | Add plugin to Swiftbar from URL. SwiftBar shows the URL and asks for confirmation first | `swiftbar://addplugin?src=https://example.com/coolplugin.5m.sh` |
+| addplugin | `src` source URL to plugin file, `https` only and without a user name or password | Add plugin to Swiftbar from URL. SwiftBar shows the URL and asks for confirmation first | `swiftbar://addplugin?src=https://example.com/coolplugin.5m.sh` |
 | notify | `name` or `plugin` plugin [name](#plugin-naming). Notification fields: `title`, `subtitle`, `body`. `href` to open an URL on click (including custom URL schemes, but not `file`). `silent=true` to disable sound. `bash`, `param1`…, `terminal` and `refresh` to run a command on click, after your consent. In `title`, `subtitle` and `body` a `+` is a space, use `%2B` for a plus sign | Show notification | `swiftbar://notify?plugin=MyPlugin&title=title&subtitle=subtitle&body=body&silent=true` |
 | setephemeralplugin | `name` plugin name, should be unique. `content` - plugin content, where `href` can't open `file` URLs and commands need your consent, `exitafter` - optionally set the lifetime of the menubar in seconds | Creates an Ephemeral Plugin. To remove existing Ephemeral Plugin set it's content to an empty string `""` | `swiftbar://setephemeralplugin?name=ephemeral&content=hi` |
 
@@ -367,7 +367,7 @@ Upper and lower case make no difference for reserved names. A prefix of your own
 
 When you choose Always Allow for a command that came from a `notify` or `setephemeralplugin` URL, SwiftBar remembers this exact command with its arguments. To forget all allowed commands and `refreshplugin` parameters, use the reset button in Preferences → Advanced.
 
-A `setephemeralplugin` URL is ignored if `name` is the ID of an installed plugin.
+A `setephemeralplugin` URL is ignored if `name` is the ID, name or file name of an installed plugin, in upper or lower case. Other URLs look for an installed plugin first, and for an Ephemeral Plugin only if there is none.
 
 ## Preferences aka 'defaults'
 
