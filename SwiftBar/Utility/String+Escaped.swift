@@ -3,7 +3,24 @@ import Foundation
 extension String {
     func escaped() -> Self {
         guard contains(" ") else { return self }
-        return "'\(self)'"
+        return shellQuoted()
+    }
+
+    /// A single-quoted shell word that stands for exactly this string.
+    func shellQuoted() -> String {
+        "'\(replacingOccurrences(of: "'", with: "'\\''"))'"
+    }
+
+    /// The command position of a generated shell line. The path of an existing file
+    /// is taken literally; anything else, such as `$HOME/bin/tool`, is left to the shell.
+    func shellCommandWord() -> String {
+        guard hasPrefix("/"), FileManager.default.fileExists(atPath: self) else { return escaped() }
+        return needsShellQuoting ? shellQuoted() : self
+    }
+
+    /// Whether the string can name an environment variable in any shell.
+    var isShellIdentifier: Bool {
+        range(of: "\\A[A-Za-z_][A-Za-z0-9_]*\\z", options: .regularExpression) != nil
     }
 
     func appleScriptEscaped() -> String {
@@ -74,7 +91,9 @@ extension String {
     }
 
     func quoteIfNeeded() -> String {
+        // An empty argument has to be written out, or the shell drops it.
+        guard !isEmpty else { return "''" }
         guard needsShellQuoting else { return self }
-        return isEnclosedInQuotes ? self : "\'\(replacingOccurrences(of: "'", with: "'\\''"))\'"
+        return isEnclosedInQuotes ? self : shellQuoted()
     }
 }

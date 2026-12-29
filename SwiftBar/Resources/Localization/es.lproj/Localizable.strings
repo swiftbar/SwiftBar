@@ -104,6 +104,7 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Abrir ajustes de la barra de menús";
 "APP_DISMISS" = "Cerrar";
 "APP_QUIT" = "Salir de SwiftBar";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "El complemento se detuvo porque superó su tiempo límite de <seconds> segundos.";
 "OK" = "OK";
 "CANCEL" = "Cancelar";
 

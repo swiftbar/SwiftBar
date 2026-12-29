@@ -15,6 +15,7 @@ enum Localizable {
         case OKButton = "OK"
         case CancelButton = "CANCEL"
         case Quit = "APP_QUIT"
+        case PluginTimedOutMessage = "APP_PLUGIN_TIMED_OUT_MESSAGE"
     }
 
     enum MenuBar: String {

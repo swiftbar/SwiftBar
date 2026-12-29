@@ -104,6 +104,7 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Открыть настройки строки меню";
 "APP_DISMISS" = "Закрыть";
 "APP_QUIT" = "Выход";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "Плагин остановлен: превышено время ожидания (<seconds> с).";
 "OK" = "ОК";
 "CANCEL" = "Отмена";
 
