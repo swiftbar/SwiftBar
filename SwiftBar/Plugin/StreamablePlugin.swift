@@ -7,16 +7,25 @@ import os
 /// and an old process must never share this buffer with its replacement.
 struct StreamContentParser {
     let useTrailingSeparator: Bool
+    /// Bytes kept of a block that no separator ends; the oldest lines are dropped beyond it.
+    let blockLimit: Int
     private var pendingLine = ""
     private var block = ""
+    private var lastLeadingBlock: String?
+
+    init(useTrailingSeparator: Bool, blockLimit: Int = 1024 * 1024) {
+        self.useTrailingSeparator = useTrailingSeparator
+        self.blockLimit = blockLimit
+    }
 
     mutating func consume(_ chunk: String) -> [String] {
         pendingLine += chunk
         var completedBlocks: [String] = []
         var changedLeadingBlock = false
-        while let newline = pendingLine.firstIndex(where: { $0 == "\n" || $0 == "\r\n" }) {
-            var line = String(pendingLine[..<newline])
-            pendingLine.removeSubrange(...newline)
+        var lineStart = pendingLine.startIndex
+        while let newline = pendingLine[lineStart...].firstIndex(where: { $0 == "\n" || $0 == "\r\n" }) {
+            var line = String(pendingLine[lineStart..<newline])
+            lineStart = pendingLine.index(after: newline)
             if line.last == "\r" { line.removeLast() }
             if line == "~~~" {
                 if useTrailingSeparator { completedBlocks.append(block) }
@@ -24,27 +33,86 @@ struct StreamContentParser {
                 changedLeadingBlock = !useTrailingSeparator
             } else {
                 block += line + "\n"
+                dropOldestLines()
                 changedLeadingBlock = true
             }
+        }
+        pendingLine.removeSubrange(..<lineStart)
+        if pendingLine.utf8.count > blockLimit {
+            var tail = Data()
+            tail.appendKeepingTail(Data(pendingLine.utf8), limit: blockLimit / 2)
+            pendingLine = String(decoding: tail, as: UTF8.self)
         }
         if !useTrailingSeparator {
             // Hold possible separator fragments until their line is complete.
             let hasPartialText = !pendingLine.isEmpty && !"~~~".hasPrefix(pendingLine)
             if changedLeadingBlock || hasPartialText {
-                completedBlocks.append(block + (hasPartialText ? pendingLine : ""))
+                let leadingBlock = block + (hasPartialText ? pendingLine : "")
+                if leadingBlock != lastLeadingBlock {
+                    lastLeadingBlock = leadingBlock
+                    completedBlocks.append(leadingBlock)
+                }
             }
         }
         return completedBlocks
+    }
+
+    /// Trims well below the limit, so that a long block is not moved again for every line.
+    private mutating func dropOldestLines() {
+        let size = block.utf8.count
+        guard size > blockLimit else { return }
+        let cut = block.utf8.index(block.startIndex, offsetBy: size - blockLimit * 3 / 4)
+        // The last newline ends the block, so keep the last line even if it is too long on its own.
+        guard let newline = block.utf8[cut...].firstIndex(of: UInt8(ascii: "\n")),
+              case let nextLine = block.utf8.index(after: newline), nextLine < block.endIndex
+        else {
+            let lastLine = block.utf8.dropLast().lastIndex(of: UInt8(ascii: "\n")).map { block.utf8.index(after: $0) }
+            block.removeSubrange(..<(lastLine ?? block.startIndex))
+            return
+        }
+        block.removeSubrange(..<nextLine)
     }
 }
 
 private final class StreamInvocation {
     let process = Process()
+    let run = ScriptRun()
     let stdin = Pipe()
     var parser: StreamContentParser
 
     init(useTrailingSeparator: Bool) {
         parser = StreamContentParser(useTrailingSeparator: useTrailingSeparator)
+        // Writing to a script that closed its input must fail with an error instead of raising SIGPIPE.
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+    }
+}
+
+/// Streamable plugins used to be identified by their bare file name. Carries the
+/// settings saved under that name over to the path that identifies the plugin.
+enum LegacyStreamableID {
+    /// Plugins already looked at, and file names found disabled, since launch. Plugins that
+    /// share a file name also shared its disabled state, and each has to inherit it once.
+    private static var migratedIDs: Set<PluginID> = []
+    private static var disabledFileNames: Set<String> = []
+
+    static func migrate(from fileName: String, to id: PluginID, prefs: PreferencesStore = .shared, defaults: UserDefaults = .standard) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard migratedIDs.insert(id).inserted else { return }
+
+        if prefs.disabledPlugins.contains(fileName) {
+            disabledFileNames.insert(fileName)
+            prefs.disabledPlugins.removeAll(where: { $0 == fileName })
+        }
+        if disabledFileNames.contains(fileName), !prefs.disabledPlugins.contains(id) {
+            prefs.disabledPlugins.append(id)
+        }
+
+        let positionKey = "NSStatusItem Preferred Position "
+        if defaults.object(forKey: positionKey + id) == nil,
+           let position = defaults.object(forKey: positionKey + fileName)
+        {
+            defaults.set(position, forKey: positionKey + id)
+        }
     }
 }
 
@@ -90,17 +158,22 @@ class StreamablePlugin: Plugin {
     // Main owns lifecycle, parser mutations, and output application. Blocking
     // pipe reads and waitUntilExit remain on the invoke queue.
     private var currentInvocation: StreamInvocation?
+    private let createSupportDirectories: Bool
 
     init?(fileURL: URL, invokeQueue: OperationQueue? = nil, createSupportDirectories: Bool = true) {
+        // Every plugin file is offered to this initializer first, so rule out the others cheaply.
+        guard PluginMetadata.pluginType(fileURL: fileURL) == .Streamable else { return nil }
         let nameComponents = fileURL.lastPathComponent.components(separatedBy: ".")
-        id = fileURL.lastPathComponent
+        // Use resolved path as ID to ensure uniqueness even with symlinks
+        id = fileURL.resolvingSymlinksInPath().path
         name = nameComponents.first ?? ""
         file = fileURL.path
         self.invokeQueue = invokeQueue ?? delegate.pluginManager.pluginInvokeQueue
+        self.createSupportDirectories = createSupportDirectories
         lastState = .Streaming
+        LegacyStreamableID.migrate(from: fileURL.lastPathComponent, to: id)
         makeScriptExecutable(file: file)
         refreshPluginMetadata()
-        guard metadata?.type == .Streamable else { return nil }
         guard enabled else { return }
         if createSupportDirectories { createSupportDirs() }
         start()
@@ -139,7 +212,7 @@ class StreamablePlugin: Plugin {
                                                    guard self?.currentInvocation === invocation else {
                                                        throw CocoaError(.userCancelled)
                                                    }
-                                                   try process.run()
+                                                   try invocation.run.launch(process)
                                                }
                                            }, onOutputUpdate: { chunk in
                                                DispatchQueue.main.async { [weak self] in
@@ -148,7 +221,8 @@ class StreamablePlugin: Plugin {
                                                    if debugOutput {
                                                        os_log("Streaming %{public}@: %{public}@", log: Log.plugin, name, chunk)
                                                    }
-                                                   for block in invocation.parser.consume(chunk) {
+                                                   // Earlier blocks of the same chunk are already superseded.
+                                                   if let block = invocation.parser.consume(chunk).last {
                                                        self.content = block
                                                    }
                                                }
@@ -178,15 +252,7 @@ class StreamablePlugin: Plugin {
         operation?.cancel()
         guard let previous else { return }
         try? previous.stdin.fileHandleForWriting.close()
-        guard previous.process.isRunning else { return }
-        previous.process.terminate()
-        // Give cooperative scripts time to clean up, but do not let a script
-        // that ignores SIGTERM occupy an invocation slot indefinitely. Capture
-        // the old invocation so a refresh can never kill its replacement.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            guard previous.process.isRunning else { return }
-            kill(previous.process.processIdentifier, SIGKILL)
-        }
+        previous.run.stop()
     }
 
     func disable() {
@@ -203,6 +269,7 @@ class StreamablePlugin: Plugin {
 
     func enable() {
         prefs.disabledPlugins.removeAll(where: { $0 == id })
+        if createSupportDirectories { createSupportDirs() }
         start()
     }
 
