@@ -2079,6 +2079,54 @@ struct PluginMetadataEnvironmentParsingTests {
     }
 }
 
+struct PluginScheduleTests {
+    private func runs(_ schedule: String, after start: String, in timeZone: String, count: Int = 1) throws -> [String] {
+        let formatter = ISO8601DateFormatter()
+        let timeZone = try #require(TimeZone(identifier: timeZone))
+        let metadata = PluginMetadata(schedule: schedule)
+        var date = try #require(formatter.date(from: start))
+        return try (0 ..< count).map { _ in
+            date = try #require(metadata.nextDate(after: date, timeZone: timeZone))
+            return formatter.string(from: date)
+        }
+    }
+
+    @Test(arguments: [
+        ("0 9 * * *", "Europe/Berlin", "2026-12-29T08:00:00Z"),
+        ("0 9 * * *", "America/New_York", "2026-12-29T14:00:00Z"),
+        ("0 9 * * *", "Asia/Kolkata", "2026-12-29T03:30:00Z"),
+        ("0 9 * * *", "UTC", "2026-12-29T09:00:00Z"),
+        ("30 0 * * 2", "Europe/Berlin", "2026-12-28T23:30:00Z"),
+        ("0 9 * * *|0 7 * * *", "Europe/Berlin", "2026-12-29T06:00:00Z"),
+        ("01,16,31,46 * * * *", "Europe/Berlin", "2026-12-28T20:16:00Z"),
+    ])
+    func scheduleUsesLocalTime(schedule: String, timeZone: String, expected: String) throws {
+        #expect(try runs(schedule, after: "2026-12-28T20:05:00Z", in: timeZone) == [expected])
+    }
+
+    @Test func scheduleInTheSkippedHourRunsRightAfterIt() throws {
+        #expect(try runs("30 2 * * *", after: "2026-03-28T12:00:00Z", in: "Europe/Berlin", count: 2)
+            == ["2026-03-29T01:00:00Z", "2026-03-30T00:30:00Z"])
+        #expect(try runs("*/30 * * * *", after: "2026-03-29T00:30:00Z", in: "Europe/Berlin", count: 2)
+            == ["2026-03-29T01:00:00Z", "2026-03-29T01:30:00Z"])
+    }
+
+    @Test func scheduleKeepsRunningThroughTheRepeatedHour() throws {
+        #expect(try runs("*/30 * * * *", after: "2026-10-25T00:00:00Z", in: "Europe/Berlin", count: 4)
+            == ["2026-10-25T00:30:00Z", "2026-10-25T01:00:00Z", "2026-10-25T01:30:00Z", "2026-10-25T02:00:00Z"])
+        #expect(try runs("0 9 * * *", after: "2026-10-24T12:00:00Z", in: "Europe/Berlin") == ["2026-10-25T08:00:00Z"])
+    }
+
+    @Test func scheduleSkipsNoRunWhenTheClockChangesAtTheEndOfAMonth() throws {
+        #expect(try runs("0 0-6 * * 1", after: "2027-10-25T10:18:00Z", in: "Europe/Berlin") == ["2027-10-31T23:00:00Z"])
+    }
+
+    @Test(arguments: ["", "nonsense", "0 9 * *"])
+    func invalidScheduleHasNoNextDate(schedule: String) {
+        #expect(PluginMetadata(schedule: schedule).nextDate == nil)
+    }
+}
+
 // MARK: - xbar.var Variable Tests (Issue #469)
 
 struct LocalizationTests {

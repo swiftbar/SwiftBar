@@ -107,9 +107,34 @@ class PluginMetadata: ObservableObject {
     }
 
     var nextDate: Date? {
+        nextDate(after: Date(), timeZone: .current)
+    }
+
+    /// The first run after `date` with the schedule read in local time. SwifCron only knows UTC, so it gets the wall clock time as if it were UTC.
+    func nextDate(after date: Date, timeZone: TimeZone) -> Date? {
         // parse schedule string and return the minimum date
-        let date = schedule.components(separatedBy: "|").compactMap { try? SwifCron($0).next() }.reduce(Date.distantFuture, min)
-        return date == Date.distantFuture ? nil : date
+        schedule.components(separatedBy: "|").compactMap { expression -> Date? in
+            guard let cron = try? SwifCron(expression) else { return nil }
+            var offset = TimeInterval(timeZone.secondsFromGMT(for: date))
+            var wallClock = date + offset
+            var clockChange = timeZone.nextDaylightSavingTimeTransition(after: date)
+            var nextWallClock = Date.distantFuture
+
+            while let answer = try? cron.next(from: wallClock) {
+                // Asked again from the clock change, SwifCron can miss a run that it has already found.
+                nextWallClock = min(answer, nextWallClock)
+                let next = nextWallClock - offset
+                guard let change = clockChange, change <= next else { return next }
+
+                offset = TimeInterval(timeZone.secondsFromGMT(for: change))
+                // The clock skips this time in spring, so run right after the gap.
+                if nextWallClock < change + offset { return change }
+                // One second earlier, so that a run at the change itself counts.
+                wallClock = change + offset - 1
+                clockChange = timeZone.nextDaylightSavingTimeTransition(after: change)
+            }
+            return nil
+        }.min()
     }
 
     init(name: String = "", version: String = "", author: String = "", github: String = "", desc: String = "", previewImageURL: URL? = nil, dependencies: [String] = [], aboutURL: URL? = nil, dropTypes: [String] = [], schedule: String = "", type: PluginType = .Executable, hideAbout: Bool = false, hideRunInTerminal: Bool = false, hideLastUpdated: Bool = false, hideDisablePlugin: Bool = false, hideSwiftBar: Bool = false, environment: [String: String] = [:], runInBash: Bool = true, refreshOnOpen: Bool = false, collapseOnClose: Bool = false, persistentWebView: Bool = false, useTrailingStreamSeparator: Bool = false, alwaysVisible: Bool = false, variables: [PluginVariable] = []) {
