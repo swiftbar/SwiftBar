@@ -2,7 +2,24 @@ import Combine
 import Foundation
 
 struct Agent {
-    let session = URLSession.shared
+    static let cacheLifetime: TimeInterval = 24 * 60 * 60
+    /// Added to cached responses, because servers date a response by its creation.
+    private static let cachedAtHeader = "X-SwiftBar-Cached-At"
+
+    enum ResponseError: Error {
+        case badStatus(Int)
+    }
+
+    /// Has no cache of its own, so only checked responses are stored.
+    static let uncachedSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    var session = Agent.uncachedSession
+    var cache = URLCache.shared
+    var now: () -> Date = Date.init
 
     struct Response<T> {
         let value: T
@@ -10,32 +27,48 @@ struct Agent {
     }
 
     func run<T: Decodable>(_ request: URLRequest, _ decoder: JSONDecoder = JSONDecoder()) -> AnyPublisher<Response<T>, Error> {
-        let cache = URLCache.shared
-        if request.cachePolicy != .reloadIgnoringCacheData, let cachedResponse = cache.cachedResponse(for: request) {
-            return Just(cachedResponse)
-                .tryMap { result -> Response<T> in
-                    let value = try decoder.decode(T.self, from: result.data)
-                    return Response(value: value, response: result.response)
-                }
+        if request.cachePolicy != .reloadIgnoringCacheData,
+           let cachedResponse = cache.cachedResponse(for: request), isFresh(cachedResponse.response),
+           let value = try? decoder.decode(T.self, from: cachedResponse.data)
+        {
+            return Just(Response(value: value, response: cachedResponse.response))
+                .setFailureType(to: Error.self)
                 .receive(on: DispatchQueue.main)
                 .eraseToAnyPublisher()
         }
 
-        return URLSession.shared
+        return session
             .dataTaskPublisher(for: request)
             .tryMap { result -> Response<T> in
+                if let response = result.response as? HTTPURLResponse, !(200 ..< 300).contains(response.statusCode) {
+                    throw ResponseError.badStatus(response.statusCode)
+                }
                 let value = try decoder.decode(T.self, from: result.data)
-                let cachedData = CachedURLResponse(response: result.response, data: result.data)
+                let cachedData = CachedURLResponse(response: stamped(result.response), data: result.data)
                 cache.storeCachedResponse(cachedData, for: request)
                 return Response(value: value, response: result.response)
             }
             .receive(on: DispatchQueue.main)
             .eraseToAnyPublisher()
     }
+
+    private func isFresh(_ response: URLResponse) -> Bool {
+        guard let stamp = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: Self.cachedAtHeader),
+              let cachedAt = TimeInterval(stamp)
+        else { return false }
+        return (0 ..< Self.cacheLifetime).contains(now().timeIntervalSince1970 - cachedAt)
+    }
+
+    private func stamped(_ response: URLResponse) -> URLResponse {
+        guard let response = response as? HTTPURLResponse, let url = response.url else { return response }
+        var headers = response.allHeaderFields as? [String: String] ?? [:]
+        headers[Self.cachedAtHeader] = String(now().timeIntervalSince1970)
+        return HTTPURLResponse(url: url, statusCode: response.statusCode, httpVersion: nil, headerFields: headers) ?? response
+    }
 }
 
 enum PluginRepositoryAPI {
-    static let agent = Agent()
+    static var agent = Agent()
     static func base() -> URL {
         PreferencesStore.shared.pluginRepositoryURL
     }
