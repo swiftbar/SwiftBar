@@ -110,6 +110,8 @@ class ExecutablePlugin: TimerArmingPlugin {
 
     func disable() {
         lastState = .Disabled
+        // Values for a run that was requested do not apply to a later one.
+        refreshEnv.removeAll()
         stopTimerArming()
         disableTimer()
         operation?.cancel()

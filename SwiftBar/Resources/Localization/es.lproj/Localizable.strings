@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "Terminal";
 "PF_HIDE_SWIFTBAR_ICON" = "Ocultar Ícono SwiftBar";
 "PF_STEALTH_MODE" = "Ocultar SwiftBar en la barra de menú";
+"PF_LINK_PERMISSIONS" = "Enlaces";
+"PF_RESET_LINK_PERMISSIONS" = "Restablecer comandos y valores permitidos";
 "PF_CHECK_FOR_UPDATE" = "Actualizar";
 "PF_CHECK_FOR_UPDATES" = "Verificar Actualizaciones";
 "PR_INCLUDE_BETA_UPDATES" = "Incluir Versiones Beta";
@@ -115,6 +117,10 @@
 "APP_LINK_COMMAND_INFO" = "Este comando procede de un enlace, no de un complemento instalado. Ejecútalo solo si confías en el origen del enlace.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Ejecutar una vez";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Permitir siempre";
+"APP_LINK_PARAMETERS_TITLE" = "¿Pasar estos valores al complemento?";
+"APP_LINK_PARAMETERS_INFO" = "Un enlace quiere actualizar «%@» con estos valores. Un complemento puede ejecutar un valor como comando. Permítelo solo si confías en el origen del enlace.";
+"APP_LINK_ALLOW_ONCE" = "Permitir una vez";
+"APP_LINK_DETAILS_LENGTH" = "El texto tiene %d caracteres. Desplázate para leerlo completo.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "No se encuentra la carpeta de complementos";
 "APP_PLUGIN_FOLDER_MISSING_INFO" = "«%@» no está disponible. Puede estar en un disco que no está conectado. SwiftBar cargará los complementos cuando la carpeta vuelva a estar disponible.";
 "APP_CHOOSE_ANOTHER_FOLDER" = "Elegir otra…";

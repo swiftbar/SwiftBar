@@ -138,7 +138,7 @@ func kittyExecutableURL(workspace: NSWorkspace = .shared) -> URL? {
 }
 
 /// A command that reached SwiftBar through a swiftbar:// link.
-struct LinkCommand: Codable, Equatable {
+struct LinkCommand: Codable, Hashable {
     enum Kind: String, Codable {
         case bash
         case stdin
@@ -207,6 +207,158 @@ final class LinkCommandApproval {
     }
 }
 
+/// Values of a `swiftbar://refreshplugin` link the plugin uses but does not list.
+struct LinkParameterRequest: Hashable {
+    let pluginID: PluginID
+    let pluginName: String
+    let parameters: [String: String]
+
+    var displayText: String {
+        parameters.sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value.showingInvisibleCharacters)" }
+            .joined(separator: "\n")
+    }
+}
+
+/// Decides whether values from a link may reach a plugin. Always Allow is
+/// remembered for the plugin and the names, not for the values.
+final class LinkParameterApproval {
+    static let shared = LinkParameterApproval()
+    private let prefs: PreferencesStore
+    var prompt: (LinkParameterRequest) -> LinkCommandApproval.Decision
+
+    init(prefs: PreferencesStore = .shared, prompt: @escaping (LinkParameterRequest) -> LinkCommandApproval.Decision = LinkConsentAlert.askToPass) {
+        self.prefs = prefs
+        self.prompt = prompt
+    }
+
+    /// Whether there is nothing to ask about.
+    func isRemembered(_ request: LinkParameterRequest) -> Bool {
+        Set(request.parameters.keys).isSubset(of: prefs.allowedLinkParameters[request.pluginID] ?? [])
+    }
+
+    func isAllowed(_ request: LinkParameterRequest) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard !isRemembered(request) else { return true }
+
+        switch prompt(request) {
+        case .cancel:
+            os_log("User declined values from a link", log: Log.plugin, type: .info)
+            return false
+        case .runOnce:
+            return true
+        case .alwaysAllow:
+            let names = Set(prefs.allowedLinkParameters[request.pluginID] ?? []).union(request.parameters.keys)
+            prefs.allowedLinkParameters[request.pluginID] = names.sorted()
+            return true
+        }
+    }
+}
+
+/// Handles requests from links that may need an alert one at a time. More links
+/// can arrive while an alert is open: they wait, and repeated ones are dropped.
+final class LinkConsentQueue {
+    static let shared = LinkConsentQueue()
+    static let limit = 10
+
+    private var current: AnyHashable?
+    private var waiting: [(key: AnyHashable, action: () -> Void)] = []
+
+    /// Runs `action` at once, or after the requests before it.
+    func perform(key: [AnyHashable], _ action: @escaping () -> Void) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let key = AnyHashable(key)
+        guard current != nil else {
+            run(key: key, action)
+            while !waiting.isEmpty {
+                let next = waiting.removeFirst()
+                run(key: next.key, next.action)
+            }
+            return
+        }
+        guard key != current, !waiting.contains(where: { $0.key == key }), waiting.count < Self.limit else {
+            os_log("Dropped a link: the same request or too many others are waiting", log: Log.plugin, type: .info)
+            return
+        }
+        waiting.append((key, action))
+    }
+
+    private func run(key: AnyHashable, _ action: () -> Void) {
+        current = key
+        defer { current = nil }
+        action()
+    }
+}
+
+/// Details of a consent alert in a scrolling text area, so that long text cannot
+/// push the buttons off the screen. Says how long the text is when it does not fit.
+final class LinkConsentDetailsView: NSView {
+    private static let width: CGFloat = 420
+    static let maximumTextHeight: CGFloat = 260
+    private static let minimumTextHeight: CGFloat = 60
+
+    let scrollView = NSTextView.scrollableTextView()
+    private(set) var lengthLabel: NSTextField?
+    /// Return is the key equivalent of the cancel button, so Escape is handled here.
+    weak var cancelButton: NSButton?
+
+    init(details: String) {
+        super.init(frame: .zero)
+        scrollView.borderType = .bezelBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = false
+        scrollView.scrollerStyle = .legacy
+        scrollView.frame = NSRect(x: 0, y: 0, width: Self.width, height: Self.maximumTextHeight)
+
+        var textHeight = Self.maximumTextHeight
+        if let textView = scrollView.documentView as? NSTextView {
+            textView.isEditable = false
+            textView.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            textView.string = details
+            scrollView.tile()
+            if let layoutManager = textView.layoutManager, let textContainer = textView.textContainer {
+                layoutManager.ensureLayout(for: textContainer)
+                textHeight = layoutManager.usedRect(for: textContainer).height + 2 * textView.textContainerInset.height + 4
+            }
+        }
+
+        let height = min(max(textHeight.rounded(.up), Self.minimumTextHeight), Self.maximumTextHeight)
+        var labelHeight: CGFloat = 0
+        if textHeight > Self.maximumTextHeight {
+            let label = NSTextField(wrappingLabelWithString: String(format: Localizable.App.LinkDetailsLength.localized, details.count))
+            label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            label.isSelectable = false
+            label.preferredMaxLayoutWidth = Self.width
+            labelHeight = label.intrinsicContentSize.height
+            label.frame = NSRect(x: 0, y: 0, width: Self.width, height: labelHeight)
+            labelHeight += 6
+            addSubview(label)
+            lengthLabel = label
+        }
+        scrollView.frame = NSRect(x: 0, y: labelHeight, width: Self.width, height: height)
+        addSubview(scrollView)
+        setFrameSize(NSSize(width: Self.width, height: height + labelHeight))
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1B}", let cancelButton else {
+            return super.performKeyEquivalent(with: event)
+        }
+        cancelButton.performClick(nil)
+        return true
+    }
+
+    /// Escape arrives here when the text has the keyboard focus.
+    override func cancelOperation(_: Any?) {
+        cancelButton?.performClick(nil)
+    }
+}
+
 /// Alerts for requests that come from links. Cancel is the default button.
 enum LinkConsentAlert {
     private static var isShowing = false
@@ -216,22 +368,22 @@ enum LinkConsentAlert {
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: Localizable.App.CancelButton.localized).keyEquivalent = "\r"
+        let cancelButton = alert.addButton(withTitle: Localizable.App.CancelButton.localized)
+        cancelButton.keyEquivalent = "\r"
         for action in actions {
             alert.addButton(withTitle: action).keyEquivalent = ""
         }
-
-        // Scrolls, so that long text cannot push the buttons off the screen.
-        let scrollView = NSTextView.scrollableTextView()
-        scrollView.frame = NSRect(x: 0, y: 0, width: 420, height: 110)
-        scrollView.borderType = .bezelBorder
-        if let textView = scrollView.documentView as? NSTextView {
-            textView.isEditable = false
-            textView.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-            textView.string = details
-        }
-        alert.accessoryView = scrollView
+        let detailsView = LinkConsentDetailsView(details: details)
+        detailsView.cancelButton = cancelButton
+        alert.accessoryView = detailsView
         return alert
+    }
+
+    static func makeParameterAlert(for request: LinkParameterRequest) -> NSAlert {
+        makeAlert(title: Localizable.App.LinkParametersTitle.localized,
+                  message: String(format: Localizable.App.LinkParametersInfo.localized, request.pluginName.showingInvisibleCharacters),
+                  details: request.displayText,
+                  actions: [Localizable.App.LinkAllowOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
     }
 
     static func makeRunAlert(for command: LinkCommand) -> NSAlert {
@@ -249,7 +401,15 @@ enum LinkConsentAlert {
     }
 
     static func askToRun(_ command: LinkCommand) -> LinkCommandApproval.Decision {
-        switch run(makeRunAlert(for: command)) {
+        decision(for: run(makeRunAlert(for: command)))
+    }
+
+    static func askToPass(_ request: LinkParameterRequest) -> LinkCommandApproval.Decision {
+        decision(for: run(makeParameterAlert(for: request)))
+    }
+
+    private static func decision(for response: NSApplication.ModalResponse) -> LinkCommandApproval.Decision {
+        switch response {
         case .alertSecondButtonReturn:
             return .runOnce
         case .alertThirdButtonReturn:

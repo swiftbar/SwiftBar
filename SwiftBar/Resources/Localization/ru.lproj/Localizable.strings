@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "Терминал";
 "PF_HIDE_SWIFTBAR_ICON" = "Скрыть иконку SwiftBar";
 "PF_STEALTH_MODE" = "Скрыть SwiftBar из строки меню";
+"PF_LINK_PERMISSIONS" = "Ссылки";
+"PF_RESET_LINK_PERMISSIONS" = "Сбросить разрешённые команды и значения";
 "PF_CHECK_FOR_UPDATE" = "Обновить";
 "PF_CHECK_FOR_UPDATES" = "Проверить обновления";
 "PR_INCLUDE_BETA_UPDATES" = "Включая бета версии";
@@ -115,6 +117,10 @@
 "APP_LINK_COMMAND_INFO" = "Эта команда получена из ссылки, а не от установленного плагина. Выполняйте её, только если доверяете источнику ссылки.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Выполнить один раз";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Всегда разрешать";
+"APP_LINK_PARAMETERS_TITLE" = "Передать эти значения плагину?";
+"APP_LINK_PARAMETERS_INFO" = "Ссылка запрашивает обновление «%@» с этими значениями. Плагин может выполнить значение как команду. Разрешайте, только если доверяете источнику ссылки.";
+"APP_LINK_ALLOW_ONCE" = "Разрешить один раз";
+"APP_LINK_DETAILS_LENGTH" = "Символов в тексте: %d. Прокрутите, чтобы прочитать его полностью.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Папка плагинов не найдена";
 "APP_PLUGIN_FOLDER_MISSING_INFO" = "Папка «%@» недоступна. Возможно, она находится на неподключённом диске. SwiftBar загрузит плагины, когда папка снова появится.";
 "APP_CHOOSE_ANOTHER_FOLDER" = "Выбрать другую…";

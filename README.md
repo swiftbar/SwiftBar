@@ -52,7 +52,7 @@ With the first launch, Swiftbar will ask you to set the `Plugin Folder`. SwiftBa
 
 **Important**:
 * hidden folders are ignored
-* nested folders are traversed by SwiftBar, including symlinks
+* nested folders are traversed by SwiftBar, including symlinks. A symlinked folder is skipped if it would bring the total to 50 files or more
 * `.swiftbarignore` file in the `Plugin Folder` is supported, you can use it to exclude files and folders from being imported as plugins. It has one pattern per line, and lines that start with `#` are comments. A pattern matches a file or folder by its name or by its path relative to the `Plugin Folder`:
   * `*` and `?` match within one path component, `**` matches across folders: `*.md`, `sub/**`, `**/helper.sh`
   * a folder name excludes the folder with everything in it: `lib`, or `lib/` to match only folders
@@ -245,6 +245,7 @@ Schedules use your Mac's current time zone. Lists (`1,15`), ranges (`mon-fri`), 
 * `<swiftbar.type>streamable</swiftbar.type>` - mark plugin as Streamable
 * `<swiftbar.environment>[var1=default value, var2=default value, ... ]</swiftbar.environment>` - this variables will be passed in plugin's environment, in later release SwiftBar will provide a UI to change values for these variables.
 * `<swiftbar.timeout>30</swiftbar.timeout>` - stops a Standard plugin that runs longer than this number of seconds and shows an error; the plugin runs again on its next refresh. By default there is no limit
+* `<swiftbar.refreshParams>name1,name2</swiftbar.refreshParams>` - parameters the plugin accepts from `refreshplugin` URLs, see [below](#parameters-of-refreshplugin)
 * `<swiftbar.persistentWebView>true</swiftbar.persistentWebView>` - makes WebView persistent, so it doesn't reload on each menu bar click
 
 #### Metadata for Binary Plugins
@@ -344,20 +345,29 @@ Some notes:
 
 ### Parameters of refreshplugin
 
-SwiftBar passes additional parameters of `refreshplugin` to that one run of the plugin as ENV variables. Any web page can open such a URL, so SwiftBar ignores and logs a parameter if its name:
+SwiftBar passes additional parameters of `refreshplugin` to that one run of the plugin as ENV variables. Any web page can open such a URL, so a plugin should list the parameters it accepts:
+
+`# <swiftbar.refreshParams>MYPLUGIN_CITY,MYPLUGIN_UNIT</swiftbar.refreshParams>`
+
+SwiftBar passes listed parameters without asking. Treat their values as untrusted: quote them, and never use them in shell arithmetic such as `$((MYPLUGIN_COUNT + 1))`, which can run commands from the value.
+
+SwiftBar asks before it passes a parameter the plugin does not list, and shows its name and value. Always Allow remembers the name for this plugin. If you cancel, the plugin refreshes without these values. SwiftBar ignores and logs a parameter, without asking, if its name:
 
 * is not a valid variable name: letters, digits and `_`, not starting with a digit
 * is `name`, `plugin` or `index`
 * already exists in the environment of SwiftBar, or is one of SwiftBar's own variables
-* controls a shell, an interpreter or a common tool, for example `PATH`, `BASH_ENV`, `IFS`, `DYLD_*`, `PYTHON*`, `NODE_*`, `RUBY*`, `PERL*`, `GIT_*`, `SSH_*`, `EDITOR` or `*_OPTIONS`
 * is declared by the plugin through `swiftbar.environment` or `xbar.var`. A URL can add variables, but not replace them
-* does not appear in the plugin. The exact name, in the same case, has to be a whole word in the plugin file or, for a packaged plugin, in one of the files of the package. SwiftBar searches up to 32 MB and 2000 files, and does not follow symlinks inside a package
+* controls a shell, an interpreter or the loader, for example `PATH`, `BASH_ENV`, `IFS`, `DYLD_*`, `PYTHON*`, `NODE_*`, `RUBY*`, `PERL*`, `EDITOR` or `*_OPTIONS`
+* belongs to a common tool, for example `GIT_*`, `SSH_*`, `CURL_*` or `DOCKER_*`, unless the plugin lists it
+* is not listed and does not appear in the plugin. The exact name, in the same case, has to be a whole word in the plugin file or, for a packaged plugin, in one of the files of the package. SwiftBar searches up to 32 MB and 2000 files, and does not follow symlinks inside a package
 
 Upper and lower case make no difference for reserved names. A prefix of your own, as in `MYPLUGIN_CITY`, avoids collisions.
 
-### Commands from URLs
+### Commands and values from URLs
 
-When you choose Always Allow for a command that came from a `notify` or `setephemeralplugin` URL, SwiftBar remembers this exact command with its arguments. To forget all of them, run `defaults delete com.ameba.SwiftBar AllowedLinkCommands`.
+When you choose Always Allow for a command that came from a `notify` or `setephemeralplugin` URL, SwiftBar remembers this exact command with its arguments. To forget all allowed commands and `refreshplugin` parameters, use the reset button in Preferences → Advanced.
+
+A `setephemeralplugin` URL is ignored if `name` is the ID of an installed plugin.
 
 ## Preferences aka 'defaults'
 

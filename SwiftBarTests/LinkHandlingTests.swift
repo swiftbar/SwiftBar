@@ -92,7 +92,7 @@ struct LinkHandlingTests {
         let command = LinkCommand(kind: .bash, command: "/bin/sh", arguments: ["-c", "echo a\n[3] fake \u{202E}x"])
         let runAlert = LinkConsentAlert.makeRunAlert(for: command)
         let importAlert = LinkConsentAlert.makeImportAlert(source: try #require(URL(string: "https://example.com/a.sh")), fileName: "a.sh")
-        func details(_ alert: NSAlert) -> String? { ((alert.accessoryView as? NSScrollView)?.documentView as? NSTextView)?.string }
+        func details(_ alert: NSAlert) -> String? { ((alert.accessoryView as? LinkConsentDetailsView)?.scrollView.documentView as? NSTextView)?.string }
 
         #expect(details(runAlert) == "/bin/sh\n[1] -c\n[2] echo a\\u{A}[3] fake \\u{202E}x")
         #expect(details(importAlert) == "https://example.com/a.sh")
@@ -100,6 +100,45 @@ struct LinkHandlingTests {
         #expect(runAlert.buttons.map(\.title) == [Localizable.App.CancelButton.localized, Localizable.App.LinkCommandRunOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
         for alert in [runAlert, importAlert] {
             #expect(alert.buttons.map(\.keyEquivalent) == ["\r"] + alert.buttons.dropFirst().map { _ in "" })
+        }
+    }
+
+    @Test func escapeCancelsWhereverTheFocusIs() throws {
+        final class Recorder: NSObject {
+            var clicks = 0
+            @objc func click() { clicks += 1 }
+        }
+        let request = LinkParameterRequest(pluginID: "a", pluginName: "Weather", parameters: ["CITY": "Paris"])
+        for alert in [LinkConsentAlert.makeRunAlert(for: LinkCommand(kind: .bash, command: "/bin/ls", arguments: [])), LinkConsentAlert.makeParameterAlert(for: request)] {
+            alert.layout()
+            let recorder = Recorder()
+            alert.buttons[0].target = recorder
+            alert.buttons[0].action = #selector(Recorder.click)
+            let window = alert.window
+            let escape = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                       characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53))
+            let textView = try #require((alert.accessoryView as? LinkConsentDetailsView)?.scrollView.documentView)
+            for responder in [window, textView, alert.buttons[1]] as [NSResponder] {
+                recorder.clicks = 0
+                window.makeFirstResponder(responder)
+                window.sendEvent(escape)
+                #expect(recorder.clicks == 1)
+            }
+        }
+    }
+
+    @Test func longDetailsScrollAndStateTheirLength() throws {
+        func detailsView(_ text: String) throws -> LinkConsentDetailsView {
+            try #require(LinkConsentAlert.makeAlert(title: "", message: "", details: text, actions: ["Run"]).accessoryView as? LinkConsentDetailsView)
+        }
+        let short = try detailsView("/bin/ls"), medium = try detailsView(String(repeating: "word ", count: 150)), long = try detailsView(String(repeating: "word ", count: 2000))
+        #expect(short.lengthLabel == nil && medium.lengthLabel == nil)
+        #expect(short.scrollView.frame.height < medium.scrollView.frame.height)
+        #expect(medium.scrollView.frame.height < LinkConsentDetailsView.maximumTextHeight)
+        #expect(long.scrollView.frame.height == LinkConsentDetailsView.maximumTextHeight)
+        #expect(long.lengthLabel?.stringValue.contains("10000") == true)
+        for view in [short, medium, long] {
+            #expect(view.scrollView.hasVerticalScroller && !view.scrollView.autohidesScrollers && view.scrollView.scrollerStyle == .legacy)
         }
     }
 
@@ -286,6 +325,16 @@ struct LinkHandlingTests {
         #expect(manager.plugins.isEmpty)
     }
 
+    @Test func linksCannotTakeOverTheItemOfAnotherPlugin() throws {
+        let (app, manager) = makeApp()
+        let plugin = TestPlugin(id: "/plugins/installed.sh", file: "/plugins/installed.sh")
+        manager.plugins = [plugin]
+        try open("swiftbar://setephemeralplugin?name=/plugins/installed.sh&content=fake", in: app)
+        #expect(manager.plugins.count == 1 && manager.plugins.first === plugin)
+        try open("swiftbar://setephemeralplugin?name=free&content=hi", in: app)
+        #expect(manager.ephemeralPlugins.map(\.id) == ["free"])
+    }
+
     @Test func emptyContentForAnUnknownNameIsIgnored() throws {
         let (app, manager) = makeApp()
         try open("swiftbar://setephemeralplugin?name=unknown&content=", in: app)
@@ -371,7 +420,13 @@ struct LinkHandlingTests {
     func unsafeRefreshParametersAreDropped(name: String) throws {
         let (plugin, root) = try makePlugin("# \(name)\n")
         defer { try? FileManager.default.removeItem(at: root) }
-        #expect(RefreshLinkEnvironment.variables(from: [name: "x"], for: plugin, environment: ["EXISTING_VARIABLE": "1"]).isEmpty)
+        #expect(passedVariables(from: [name: "x"], for: plugin, environment: ["EXISTING_VARIABLE": "1"]).isEmpty)
+    }
+
+    /// Everything that can reach the plugin, listed or with consent.
+    private func passedVariables(from parameters: [String: String], for plugin: Plugin, environment: [String: String] = [:]) -> [String: String] {
+        let result = RefreshLinkEnvironment.parameters(from: parameters, for: plugin, environment: environment)
+        return result.accepted.merging(result.needingConsent) { first, _ in first }
     }
 
     /// The plugin's file contains `body`.
@@ -385,20 +440,20 @@ struct LinkHandlingTests {
         let (plugin, root) = try makePlugin("echo \"$CITY ${myplugin_unit} $_private1\"\n")
         defer { try? FileManager.default.removeItem(at: root) }
         let parameters = ["CITY": "Paris", "myplugin_unit": "$(touch /tmp/x)", "_private1": ""]
-        #expect(RefreshLinkEnvironment.variables(from: parameters, for: plugin) == parameters)
-        #expect(RefreshLinkEnvironment.variables(from: ["CITY": "a\0b"], for: plugin).isEmpty)
+        #expect(passedVariables(from: parameters, for: plugin) == parameters)
+        #expect(passedVariables(from: ["CITY": "a\0b"], for: plugin).isEmpty)
     }
 
     @Test(arguments: ["OPENSSL_CONF", "http_proxy", "AWS_ENDPOINT_URL", "LESSOPEN", "CIT", "ITY", "city", "CITY_2", "unit"])
     func refreshParametersThePluginDoesNotMentionAreDropped(name: String) throws {
         let (plugin, root) = try makePlugin("echo $CITY $CITY_ $MY_CITY_2 $myplugin_unit\ncurl https://example.com\n")
         defer { try? FileManager.default.removeItem(at: root) }
-        #expect(RefreshLinkEnvironment.variables(from: [name: "x"], for: plugin).isEmpty)
+        #expect(passedVariables(from: [name: "x"], for: plugin).isEmpty)
     }
 
     @Test func pluginsWithoutAFileGetNoRefreshParameters() {
         let plugin = EphemeralPlugin(id: UUID().uuidString, content: "CITY", exitAfter: 0)
-        #expect(RefreshLinkEnvironment.variables(from: ["CITY": "x"], for: plugin).isEmpty)
+        #expect(passedVariables(from: ["CITY": "x"], for: plugin).isEmpty)
     }
 
     @Test func compiledAndLinkedPluginsAreSearched() throws {
@@ -431,7 +486,7 @@ struct LinkHandlingTests {
         defer { plugin.terminate() }
 
         let parameters = ["IN_MAIN": "1", "IN_LIBRARY": "2", "OUTSIDE_FILE": "3"]
-        #expect(RefreshLinkEnvironment.variables(from: parameters, for: plugin) == ["IN_MAIN": "1", "IN_LIBRARY": "2"])
+        #expect(passedVariables(from: parameters, for: plugin) == ["IN_MAIN": "1", "IN_LIBRARY": "2"])
         #expect(RefreshLinkEnvironment.names(["IN_MAIN", "IN_LIBRARY"], usedBy: plugin, fileLimit: 1).count == 1)
     }
 
@@ -441,6 +496,7 @@ struct LinkHandlingTests {
         let script = try makeTestScript("declared.sh", in: root, """
         # <swiftbar.environment>[SERVER=safe.example.com]</swiftbar.environment>
         # <xbar.var>string(TOKEN="default"): Token</xbar.var>
+        # <swiftbar.refreshParams>CITY,SERVER,TOKEN</swiftbar.refreshParams>
         echo "$SERVER|$TOKEN|$CITY"
 
         """)
@@ -456,12 +512,178 @@ struct LinkHandlingTests {
 
         // Edited metadata replaces what the script declares, and both stay reserved.
         plugin.metadata = PluginMetadata(environment: ["CITY": "Rome"])
-        #expect(RefreshLinkEnvironment.variables(from: ["SERVER": "evil", "TOKEN": "evil", "CITY": "evil"], for: plugin).isEmpty)
+        #expect(passedVariables(from: ["SERVER": "evil", "TOKEN": "evil", "CITY": "evil"], for: plugin).isEmpty)
+    }
+
+    @Test func listedParametersPassWithoutConsentAndMayUseToolPrefixes() throws {
+        let (plugin, root) = try makePlugin("echo $OTHER\n")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let listed = ["CITY", "GIT_BRANCH", "R_LIMIT", "UV_INDEX", "DOCKER_NAME", "CURL_CITY"]
+        let controls = ["PATH", "BASH_ENV", "LD_PRELOAD", "DYLD_LIBRARY_PATH", "PYTHONPATH", "NODE_OPTIONS", "IFS", "SWIFTBAR_PLUGIN_PATH", "OS_APPEARANCE",
+                        "R_PROFILE", "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT", "OPENSSL_CONF", "UV_PYTHON", "EXISTING", "DECLARED", "name", "A-B"]
+        plugin.metadata = PluginMetadata(environment: ["DECLARED": "x"], refreshParams: listed + controls)
+        let values = Dictionary(uniqueKeysWithValues: (listed + controls + ["OTHER", "GIT_OTHER"]).map { ($0, "1") })
+        let result = RefreshLinkEnvironment.parameters(from: values, for: plugin, environment: ["EXISTING": "1"])
+        #expect(Set(result.accepted.keys) == Set(listed))
+        #expect(result.needingConsent == ["OTHER": "1"])
+    }
+
+    @Test func refreshParamsSurviveSavingMetadata() throws {
+        let (plugin, root) = try makePlugin("# <swiftbar.refreshParams>CITY, UNIT</swiftbar.refreshParams>\n")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = URL(fileURLWithPath: plugin.file)
+        let metadata = PluginMetadata.parser(script: try String(contentsOf: url))
+        #expect(metadata.refreshParams == ["CITY", "UNIT"])
+        PluginMetadata.writeMetadata(metadata: metadata, fileURL: url)
+        #expect(PluginMetadata.parser(fileURL: url)?.refreshParams == ["CITY", "UNIT"])
+        #expect(!PluginMetadata.empty().genereteMetadataString().contains("refreshParams"))
+    }
+
+    private func withParameterPrompt(_ prompt: @escaping (LinkParameterRequest) -> LinkCommandApproval.Decision, _ body: () async throws -> Void) async rethrows {
+        let approval = LinkParameterApproval.shared
+        let originalPrompt = approval.prompt
+        let originalParameters = PreferencesStore.shared.allowedLinkParameters
+        approval.prompt = prompt
+        defer {
+            approval.prompt = originalPrompt
+            PreferencesStore.shared.allowedLinkParameters = originalParameters
+        }
+        try await body()
+    }
+
+    /// The value would run a command in the arithmetic of the script.
+    @Test func arithmeticVariablesCannotRunCommandsFromLinks() async throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let marker = root.appendingPathComponent("marker")
+        let script = root.appendingPathComponent("sum.sh")
+        try Data("#!/bin/bash\n((total += 1))\necho done\n".utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let (app, manager) = makeApp()
+        let plugin = ExecutablePlugin(fileURL: script, createSupportDirectories: false)
+        defer { plugin.terminate() }
+        manager.plugins = [plugin]
+        try await waitForPluginOperation(plugin.operation)
+
+        var components = try #require(URLComponents(string: "swiftbar://refreshplugin"))
+        let value = "x[$(touch \(marker.path))]"
+        components.queryItems = [URLQueryItem(name: "name", value: "sum.sh"), URLQueryItem(name: "total", value: value)]
+        var requests: [LinkParameterRequest] = []
+        try await withParameterPrompt({ requests.append($0); return .cancel }) {
+            try open(try #require(components.string), in: app)
+            #expect(requests == [LinkParameterRequest(pluginID: plugin.id, pluginName: "sum", parameters: ["total": value])])
+            #expect(plugin.lastRefreshReason == .URLScheme)
+            try await waitForPluginOperation(plugin.operation)
+            #expect(plugin.content == "done\n")
+            #expect(!FileManager.default.fileExists(atPath: marker.path))
+        }
+    }
+
+    @Test func parameterConsentIsRememberedPerPluginAndName() async throws {
+        let (plugin, root) = try makePlugin("# <swiftbar.refreshParams>LISTED</swiftbar.refreshParams>\necho $CITY $UNIT\n")
+        defer { try? FileManager.default.removeItem(at: root) }
+        plugin.metadata = PluginMetadata(refreshParams: ["LISTED"])
+        let other = TestPlugin(id: "other", file: plugin.file)
+        let (app, manager) = makeApp()
+        manager.plugins = [plugin, other]
+        var requests: [LinkParameterRequest] = []
+        var decision = LinkCommandApproval.Decision.cancel
+        func refresh(_ query: String, plugin: TestPlugin) -> [String: String]? {
+            plugin.refreshEnv = [:]
+            #expect(throws: Never.self) { try open("swiftbar://refreshplugin?name=\(plugin.id)&\(query)", in: app) }
+            return plugin.refreshEnv
+        }
+        await withParameterPrompt({ requests.append($0); return decision }) {
+            #expect(refresh("LISTED=1&PATH=x&UNKNOWN=x", plugin: plugin) == ["LISTED": "1"])
+            #expect(requests.isEmpty)
+            #expect(refresh("LISTED=1&CITY=a", plugin: plugin) == ["LISTED": "1"])
+            #expect(requests.last?.parameters == ["CITY": "a"])
+            #expect(plugin.refreshReasons == [.URLScheme, .URLScheme])
+            decision = .runOnce
+            #expect(refresh("CITY=a", plugin: plugin) == ["CITY": "a"])
+            decision = .alwaysAllow
+            #expect(refresh("CITY=a", plugin: plugin) == ["CITY": "a"])
+            #expect(requests.count == 3)
+            decision = .cancel
+            #expect(refresh("CITY=other", plugin: plugin) == ["CITY": "other"])
+            #expect(requests.count == 3)
+            #expect(refresh("CITY=a&UNIT=b", plugin: plugin) == [:])
+            #expect(refresh("CITY=a", plugin: other) == [:])
+            #expect(requests.count == 5)
+
+            #expect(PreferencesStore.shared.hasLinkPermissions)
+            PreferencesStore.shared.resetLinkPermissions()
+            #expect(!PreferencesStore.shared.hasLinkPermissions)
+            #expect(refresh("CITY=a", plugin: plugin) == [:])
+            #expect(requests.count == 6)
+        }
+    }
+
+    @Test func parameterAlertShowsPluginNamesAndValues() {
+        let request = LinkParameterRequest(pluginID: "a", pluginName: "Weather", parameters: ["CITY": "Paris\nUNIT=x", "B": "2"])
+        let alert = LinkConsentAlert.makeParameterAlert(for: request)
+        #expect(alert.informativeText.contains("Weather"))
+        #expect(request.displayText == "B=2\nCITY=Paris\\u{A}UNIT=x")
+        #expect(alert.buttons.map(\.title) == [Localizable.App.CancelButton.localized, Localizable.App.LinkAllowOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
+        #expect(alert.buttons[0].keyEquivalent == "\r")
+    }
+
+    @Test func linksArrivingDuringAnAlertWaitAndRepeatedOnesAreDropped() async throws {
+        let (plugin, root) = try makePlugin("echo $CITY\n")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (app, manager) = makeApp()
+        manager.plugins = [plugin]
+        var open = 0, deepest = 0, values: [String] = []
+        try await withParameterPrompt({ request in
+            open += 1
+            deepest = max(deepest, open)
+            values.append(request.parameters["CITY"] ?? "")
+            if values.count == 1 {
+                for city in ["a", "b", "b", "a", "c"] + (0 ..< 50).map({ "flood\($0)" }) {
+                    MainActor.assumeIsolated { try? self.open("swiftbar://refreshplugin?name=target&CITY=\(city)", in: app) }
+                }
+            }
+            open -= 1
+            return .cancel
+        }) {
+            try self.open("swiftbar://refreshplugin?name=target&CITY=a", in: app)
+        }
+        #expect(deepest == 1)
+        #expect(Array(values.prefix(3)) == ["a", "b", "c"])
+        #expect(values.count == 1 + LinkConsentQueue.limit)
+        #expect(plugin.refreshReasons.count == values.count)
+    }
+
+    @Test func linkValuesDoNotOutliveARefreshThatDoesNotHappen() async throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = try makeTestScript("late.sh", in: root, "# <swiftbar.refreshParams>CITY</swiftbar.refreshParams>\necho \"${CITY-unset}\"\n")
+        let (app, manager) = makeApp()
+        let plugin = ExecutablePlugin(fileURL: script, createSupportDirectories: false)
+        let originalDisabled = PreferencesStore.shared.disabledPlugins
+        defer {
+            plugin.terminate()
+            PreferencesStore.shared.disabledPlugins = originalDisabled
+        }
+        manager.plugins = [plugin]
+        try await waitForPluginOperation(plugin.operation)
+
+        plugin.disable()
+        try open("swiftbar://refreshplugin?name=late.sh&CITY=Paris", in: app)
+        #expect(plugin.refreshEnv.isEmpty)
+        plugin.enable()
+        try await waitForPluginOperation(plugin.operation)
+        #expect(plugin.content == "unset\n")
+
+        // Disabled before the requested run started.
+        plugin.refreshEnv = ["CITY": "Paris"]
+        plugin.disable()
+        #expect(plugin.refreshEnv.isEmpty)
     }
 
     @Test func refreshLinkReachesTheScriptWithoutUnsafeParameters() async throws {
         let script = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).sh")
-        try Data("#!/bin/sh\necho \"$CITY|$BASH_ENV|${name-unset}\"\n".utf8).write(to: script)
+        try Data("#!/bin/sh\n# <swiftbar.refreshParams>CITY</swiftbar.refreshParams>\necho \"$CITY|$BASH_ENV|${name-unset}\"\n".utf8).write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         defer { try? FileManager.default.removeItem(at: script) }
         let (app, manager) = makeApp()
@@ -485,6 +707,7 @@ struct LinkHandlingTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let plugins = try ["c", "a", "b"].map { TestPlugin(id: "\($0)-index", file: try makeTestScript($0, in: root, "echo $CITY\n").path) }
         manager.plugins = plugins
+        plugins.forEach { $0.metadata = PluginMetadata(refreshParams: ["CITY"]) }
         manager.menuBarItems["a-index"]?.hide()
         let first = try #require(manager.getPlugin(atMenuBarIndex: 0) as? TestPlugin)
         let second = try #require(manager.getPlugin(atMenuBarIndex: 1) as? TestPlugin)

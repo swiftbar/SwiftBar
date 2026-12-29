@@ -24,10 +24,10 @@ enum ShellOptions: String, CaseIterable {
         }
     }
 
-    /// The login shell, or zsh when it is missing or does not understand
-    /// `-c` with the quoting SwiftBar uses for scripts and arguments.
+    /// The login shell when it is bash or zsh, and zsh otherwise: commands of
+    /// plugins are written for these shells and break in others, such as fish.
     static func defaultPath(loginShell: String, fileManager: FileManager = .default) -> String {
-        let supportedShells = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"]
+        let supportedShells = ["bash", "zsh"]
         guard loginShell.hasPrefix("/"),
               supportedShells.contains((loginShell as NSString).lastPathComponent),
               fileManager.isExecutableFile(atPath: loginShell)
@@ -61,6 +61,7 @@ class PreferencesStore: ObservableObject {
         case PluginRepositoryURL
         case PluginSourceCodeURL
         case AllowedLinkCommands
+        case AllowedLinkParameters
     }
 
     let disabledPluginsPublisher = PassthroughSubject<Any, Never>()
@@ -175,8 +176,29 @@ class PreferencesStore: ObservableObject {
             return (try? PropertyListDecoder().decode([LinkCommand].self, from: data)) ?? []
         }
         set {
+            objectWillChange.send()
             PreferencesStore.setValue(value: newValue.isEmpty ? nil : try? PropertyListEncoder().encode(newValue), key: .AllowedLinkCommands)
         }
+    }
+
+    /// Names of link parameters the user chose to always allow, by plugin ID.
+    var allowedLinkParameters: [PluginID: [String]] {
+        get {
+            PreferencesStore.getValue(key: .AllowedLinkParameters) as? [PluginID: [String]] ?? [:]
+        }
+        set {
+            objectWillChange.send()
+            PreferencesStore.setValue(value: newValue.isEmpty ? nil : newValue, key: .AllowedLinkParameters)
+        }
+    }
+
+    var hasLinkPermissions: Bool {
+        !allowedLinkCommands.isEmpty || !allowedLinkParameters.isEmpty
+    }
+
+    func resetLinkPermissions() {
+        allowedLinkCommands = []
+        allowedLinkParameters = [:]
     }
 
     var debugLoggingEnabled: Bool {

@@ -1,5 +1,7 @@
 import Foundation
+import Testing
 import Network
+import Security
 
 /// HTTP server on the loopback interface, for tests of real downloads.
 final class LoopbackHTTPServer: @unchecked Sendable {
@@ -10,17 +12,27 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     }
 
     private let listener: NWListener
+    private let scheme: String
     private let queue = DispatchQueue(label: "LoopbackHTTPServer")
     private var handler: (String) -> Response
     private var paths: [String] = []
 
     /// Paths requested so far, as sent on the wire.
     var requestedPaths: [String] { queue.sync { paths } }
-    var baseURL: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/")! }
+    var baseURL: URL { URL(string: "\(scheme)://127.0.0.1:\(listener.port!.rawValue)/")! }
 
-    init(handler: @escaping (String) -> Response) throws {
+    /// Serves https when given an identity.
+    init(identity: SecIdentity? = nil, handler: @escaping (String) -> Response) throws {
         self.handler = handler
-        let parameters = NWParameters.tcp
+        scheme = identity == nil ? "http" : "https"
+        let parameters: NWParameters
+        if let identity {
+            let options = NWProtocolTLS.Options()
+            sec_protocol_options_set_local_identity(options.securityProtocolOptions, try #require(sec_identity_create(identity)))
+            parameters = NWParameters(tls: options)
+        } else {
+            parameters = .tcp
+        }
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
         let ready = DispatchSemaphore(value: 0)
@@ -35,6 +47,31 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     }
 
     deinit { listener.cancel() }
+
+    /// A self-signed identity that never touches a keychain.
+    @available(macOS 15.0, *)
+    static func makeIdentity() throws -> SecIdentity {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func openssl(_ arguments: String...) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+            process.arguments = arguments
+            process.currentDirectoryURL = directory
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            try #require(process.terminationStatus == 0)
+        }
+        try openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "certificate.pem", "-days", "2", "-subj", "/CN=127.0.0.1")
+        try openssl("pkcs12", "-export", "-inkey", "key.pem", "-in", "certificate.pem", "-out", "identity.p12", "-passout", "pass:test")
+        var items: CFArray?
+        let options: [CFString: Any] = [kSecImportExportPassphrase: "test", kSecImportToMemoryOnly: true]
+        let status = SecPKCS12Import(try Data(contentsOf: directory.appendingPathComponent("identity.p12")) as CFData, options as CFDictionary, &items)
+        try #require(status == errSecSuccess)
+        let item = try #require((items as? [[CFString: Any]])?.first?[kSecImportItemIdentity])
+        return item as! SecIdentity
+    }
 
     func setHandler(_ handler: @escaping (String) -> Response) {
         queue.sync { self.handler = handler }

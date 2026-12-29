@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "Terminal";
 "PF_HIDE_SWIFTBAR_ICON" = "SwiftBar-Symbol verbergen";
 "PF_STEALTH_MODE" = "SwiftBar in der Menüleiste verbergen";
+"PF_LINK_PERMISSIONS" = "Links";
+"PF_RESET_LINK_PERMISSIONS" = "Erlaubte Befehle und Werte zurücksetzen";
 "PF_CHECK_FOR_UPDATE" = "Aktualisieren";
 "PF_CHECK_FOR_UPDATES" = "Auf Updates prüfen";
 "PR_INCLUDE_BETA_UPDATES" = "Vorabversionen einschließen";
@@ -115,6 +117,10 @@
 "APP_LINK_COMMAND_INFO" = "Dieser Befehl stammt aus einem Link, nicht von einem installierten Plugin. Führe ihn nur aus, wenn du der Herkunft des Links vertraust.";
 "APP_LINK_COMMAND_RUN_ONCE" = "Einmal ausführen";
 "APP_LINK_COMMAND_ALWAYS_ALLOW" = "Immer erlauben";
+"APP_LINK_PARAMETERS_TITLE" = "Diese Werte an das Plugin übergeben?";
+"APP_LINK_PARAMETERS_INFO" = "Ein Link möchte „%@“ mit diesen Werten aktualisieren. Ein Plugin kann einen Wert als Befehl ausführen. Erlaube dies nur, wenn du der Herkunft des Links vertraust.";
+"APP_LINK_ALLOW_ONCE" = "Einmal erlauben";
+"APP_LINK_DETAILS_LENGTH" = "Der Text ist %d Zeichen lang. Scrolle, um ihn vollständig zu lesen.";
 "APP_PLUGIN_FOLDER_MISSING_TITLE" = "Plugin-Ordner nicht gefunden";
 "APP_PLUGIN_FOLDER_MISSING_INFO" = "„%@“ ist nicht verfügbar. Der Ordner liegt möglicherweise auf einem nicht verbundenen Volume. SwiftBar lädt die Plugins, sobald der Ordner wieder da ist.";
 "APP_CHOOSE_ANOTHER_FOLDER" = "Anderen Ordner wählen …";

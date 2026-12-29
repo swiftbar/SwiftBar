@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import os
 
 struct Agent {
     static let cacheLifetime: TimeInterval = 24 * 60 * 60
@@ -27,11 +28,13 @@ struct Agent {
     }
 
     func run<T: Decodable>(_ request: URLRequest, _ decoder: JSONDecoder = JSONDecoder()) -> AnyPublisher<Response<T>, Error> {
-        if request.cachePolicy != .reloadIgnoringCacheData,
-           let cachedResponse = cache.cachedResponse(for: request), isFresh(cachedResponse.response),
-           let value = try? decoder.decode(T.self, from: cachedResponse.data)
-        {
-            return Just(Response(value: value, response: cachedResponse.response))
+        // Also the fallback for a failed request, however old it is.
+        let cachedResponse = request.cachePolicy == .reloadIgnoringCacheData ? nil : cache.cachedResponse(for: request)
+        let cachedValue = cachedResponse.flatMap { cachedResponse in
+            (try? decoder.decode(T.self, from: cachedResponse.data)).map { Response(value: $0, response: cachedResponse.response) }
+        }
+        if let cachedValue, isFresh(cachedValue.response) {
+            return Just(cachedValue)
                 .setFailureType(to: Error.self)
                 .receive(on: DispatchQueue.main)
                 .eraseToAnyPublisher()
@@ -47,6 +50,11 @@ struct Agent {
                 let cachedData = CachedURLResponse(response: stamped(result.response), data: result.data)
                 cache.storeCachedResponse(cachedData, for: request)
                 return Response(value: value, response: result.response)
+            }
+            .tryCatch { error -> Just<Response<T>> in
+                guard let cachedValue else { throw error }
+                os_log("Using expired plugin repository data: %{public}@", log: Log.repository, type: .error, String(describing: error))
+                return Just(cachedValue)
             }
             .receive(on: DispatchQueue.main)
             .eraseToAnyPublisher()

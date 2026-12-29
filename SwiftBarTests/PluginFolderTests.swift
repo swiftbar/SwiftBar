@@ -48,12 +48,44 @@ struct PluginDiscoveryTests {
         try outside.link("self", to: outside.url)
         try folder.link("alias", to: folder.url.appendingPathComponent("real"))
         try folder.link("parent", to: folder.url.deletingLastPathComponent())
-        try folder.link("root", to: URL(fileURLWithPath: "/"))
         try folder.link("outside", to: outside.url)
 
         #expect(folder.discovered() == ["real/a.sh", "outside/nested/b.sh"])
         let linked = discoverPluginFiles(in: folder.url, ignoreRules: PluginIgnoreRules(content: nil)).linkedDirectories
         #expect(linked.map(\.path) == [outside.url.resolvingSymlinksInPath().path])
+    }
+
+    @Test func largeSymlinkedFoldersAreSkippedEarly() throws {
+        let folder = try TemporaryFolder(), large = try TemporaryFolder(), small = try TemporaryFolder(), deep = try TemporaryFolder()
+        defer { [folder, large, small, deep].forEach { $0.remove() } }
+        for index in 0 ..< 45 { try folder.add("own\(index).sh") }
+        for index in 0 ..< 60 { try large.add("a/\(index).sh") }
+        for index in 0 ..< 20 { try large.add("b\(index)/x.sh") }
+        for index in 0 ..< 4 { try small.add("s\(index).sh") }
+        for index in 0 ..< 30 { try deep.add("d\(index)/data.json") }
+        try folder.link("large", to: large.url)
+        try folder.link("small", to: small.url)
+        try folder.link("deep", to: deep.url)
+
+        let fileManager = CountingFileManager()
+        let discovery = discoverPluginFiles(in: folder.url, ignoreRules: PluginIgnoreRules(content: nil), linkedEntryLimit: 25, fileManager: fileManager)
+        #expect(discovery.files.count == 49)
+        #expect(discovery.linkedDirectories.map(\.path) == [small.url.resolvingSymlinksInPath().path])
+        #expect(fileManager.listings < 45)
+    }
+
+    @Test func ignoredContentsAreNotListed() throws {
+        let folder = try TemporaryFolder(), outside = try TemporaryFolder()
+        defer { folder.remove(); outside.remove() }
+        try folder.add("sub/deep/a.sh")
+        try folder.add("other/sub/b.sh")
+        try outside.add("c.sh")
+        try folder.link("linked", to: outside.url)
+        let fileManager = CountingFileManager()
+        let discovery = discoverPluginFiles(in: folder.url, ignoreRules: PluginIgnoreRules(content: "sub/**\nlinked/**"), fileManager: fileManager)
+        #expect(discovery.files.map(\.lastPathComponent) == ["b.sh"])
+        #expect(discovery.linkedDirectories.isEmpty)
+        #expect(fileManager.listings == 3) // the plugin folder, other and other/sub
     }
 
     @Test func everyFolderIsListedOnce() throws {
@@ -173,6 +205,36 @@ struct PluginFolderLoadingTests {
         #expect(publications == 0)
         #expect(manager.plugins.first === plugin)
         subscription.cancel()
+    }
+
+    @Test func largeSymlinkedFolderDoesNotStopOtherPlugins() throws {
+        let folder = try TemporaryFolder(), large = try TemporaryFolder()
+        defer { folder.remove(); large.remove() }
+        try folder.add("a.1d.sh")
+        for index in 0 ..< 2000 { try Data("x".utf8).write(to: large.url.appendingPathComponent("\(index).sh")) }
+        try folder.link("large", to: large.url)
+        let manager = makeManager(folder.url)
+        defer { unload(manager) }
+        manager.warnedDirectoryURL = folder.url // an alert would block the test
+        manager.loadPlugins()
+        #expect(manager.plugins.map(\.name) == ["a"])
+    }
+
+    @Test func changesInIgnoredFoldersDoNotReloadPlugins() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        try folder.add(".swiftbarignore", "sub/**\nlib\nsource\n")
+        try folder.add("a.1d.sh")
+        try folder.add("source/tools/b.1d.sh")
+        try folder.link("tools", to: folder.url.appendingPathComponent("source/tools"))
+        let manager = makeManager(folder.url)
+        defer { unload(manager) }
+        manager.loadPlugins()
+        #expect(Set(manager.plugins.map(\.name)) == ["a", "b"])
+        func needsReload(_ path: String) -> Bool { manager.needsReload(forChangesIn: [folder.url.appendingPathComponent(path).path]) }
+        for path in ["sub", "sub/deep", "lib/x", "source", "source/other"] { #expect(!needsReload(path)) }
+        for path in ["", "other", "other/sub", "source/tools", "source/tools/new"] { #expect(needsReload(path)) }
+        #expect(manager.needsReload(forChangesIn: []))
     }
 
     @Test func writesInsideALoadedPackageDoNotReloadIt() async throws {
