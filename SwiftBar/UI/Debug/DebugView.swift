@@ -5,9 +5,7 @@ struct DebugView: View {
     let sharedEnv = Environment.shared
     @ObservedObject var debugInfo: PluginDebugInfo
     var debugText: String {
-        String(debugInfo.events.sorted(by: { $0.key < $1.key }).map { "\n🕐 \($0.key) \($0.value.eventString)" }
-            .joined(separator: "\n")
-            .prefix(100_000))
+        debugInfo.newestText(limit: 100_000)
     }
 
     var body: some View {

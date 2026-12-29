@@ -15,6 +15,41 @@ enum Localizable {
         case OKButton = "OK"
         case CancelButton = "CANCEL"
         case Quit = "APP_QUIT"
+        case ImportFromLinkTitle = "APP_IMPORT_FROM_LINK_TITLE"
+        case ImportFromLinkInfo = "APP_IMPORT_FROM_LINK_INFO"
+        case ImportFromLinkAction = "APP_IMPORT_FROM_LINK_ACTION"
+        case LinkCommandTitle = "APP_LINK_COMMAND_TITLE"
+        case LinkCommandInfo = "APP_LINK_COMMAND_INFO"
+        case LinkCommandRunOnce = "APP_LINK_COMMAND_RUN_ONCE"
+        case LinkCommandAlwaysAllow = "APP_LINK_COMMAND_ALWAYS_ALLOW"
+        case LinkParametersTitle = "APP_LINK_PARAMETERS_TITLE"
+        case LinkParametersInfo = "APP_LINK_PARAMETERS_INFO"
+        case LinkAllowOnce = "APP_LINK_ALLOW_ONCE"
+        case LinkDetailsLength = "APP_LINK_DETAILS_LENGTH"
+        case PluginFolderMissingTitle = "APP_PLUGIN_FOLDER_MISSING_TITLE"
+        case PluginFolderMissingInfo = "APP_PLUGIN_FOLDER_MISSING_INFO"
+        case ChooseAnotherFolder = "APP_CHOOSE_ANOTHER_FOLDER"
+        case RetryButton = "APP_RETRY"
+        case ContinueButton = "APP_CONTINUE"
+        case PluginTimedOutMessage = "APP_PLUGIN_TIMED_OUT_MESSAGE"
+    }
+
+    enum MainMenu: String {
+        case Edit = "MM_EDIT"
+        case Undo = "MM_UNDO"
+        case Redo = "MM_REDO"
+        case Cut = "MM_CUT"
+        case Copy = "MM_COPY"
+        case Paste = "MM_PASTE"
+        case SelectAll = "MM_SELECT_ALL"
+        case Window = "MM_WINDOW"
+        case Minimize = "MM_MINIMIZE"
+        case Zoom = "MM_ZOOM"
+        case Close = "MM_CLOSE"
+        case BringAllToFront = "MM_BRING_ALL_TO_FRONT"
+        case Hide = "MM_HIDE"
+        case HideOthers = "MM_HIDE_OTHERS"
+        case ShowAll = "MM_SHOW_ALL"
     }
 
     enum MenuBar: String {
@@ -58,6 +93,8 @@ enum Localizable {
         case ShareCrashReports = "PR_SHARE_CRASH_REPORTS"
         case HideSwiftBarIcon = "PF_HIDE_SWIFTBAR_ICON"
         case StealthMode = "PF_STEALTH_MODE"
+        case LinkPermissions = "PF_LINK_PERMISSIONS"
+        case ResetLinkPermissions = "PF_RESET_LINK_PERMISSIONS"
         case UpdateLabel = "PF_CHECK_FOR_UPDATE"
         case CheckForUpdates = "PF_CHECK_FOR_UPDATES"
         case NoPluginsMessage = "PF_NO_PLUGINS_MESSAGE"
@@ -111,6 +148,7 @@ enum Localizable {
         case InstallStatusInstalled = "PR_INSTALL_STATUS_INSTALLED"
         case InstallStatusFailed = "PR_INSTALL_STATUS_FAILED"
         case InstallStatusDownloading = "PR_INSTALL_STATUS_DOWNLOADING"
+        case LoadFailedMessage = "PR_LOAD_FAILED_MESSAGE"
     }
 
     enum Categories: String {

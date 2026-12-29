@@ -55,6 +55,8 @@ class ExecutablePlugin: TimerArmingPlugin {
     var cancellable: Set<AnyCancellable> = []
     var timerGeneration: UInt = 0
     var timerArmingEnabled = true
+    /// Set when terminate() ended a run before it finished, so that start() repeats it.
+    private var wasInterrupted = false
 
     let prefs = PreferencesStore.shared
 
@@ -102,18 +104,28 @@ class ExecutablePlugin: TimerArmingPlugin {
     func disableTimer() {
         cancellable.forEach { $0.cancel() }
         cancellable.removeAll()
+        cronTimer?.invalidate()
+        cronTimer = nil
     }
 
     func disable() {
         lastState = .Disabled
+        // Values for a run that was requested do not apply to a later one.
+        refreshEnv.removeAll()
         stopTimerArming()
         disableTimer()
+        operation?.cancel()
+        wasInterrupted = false
         prefs.disabledPlugins.append(id)
     }
 
     func terminate() {
         stopTimerArming()
         disableTimer()
+        if let operation, !operation.isFinished, !operation.isCancelled {
+            wasInterrupted = true
+        }
+        operation?.cancel()
     }
 
     func enable() {
@@ -123,6 +135,11 @@ class ExecutablePlugin: TimerArmingPlugin {
 
     func start() {
         beginTimerArmingCycle()
+        // lastUpdated already counts the interrupted run, so the schedule would skip it.
+        if wasInterrupted {
+            refresh(reason: .WakeFromSleep)
+            return
+        }
         // Check if this is a wake from sleep event by checking if lastUpdated exists
         if lastUpdated != nil {
             // Handle wake from sleep differently - check if it's time to update based on schedule
@@ -166,6 +183,7 @@ class ExecutablePlugin: TimerArmingPlugin {
         beginTimerArmingCycle()
         disableTimer()
         operation?.cancel()
+        wasInterrupted = false
 
         if reloadMetadata { refreshPluginMetadata() }
         lastRefreshReason = reason
@@ -174,17 +192,17 @@ class ExecutablePlugin: TimerArmingPlugin {
     }
 
     func invoke() -> String? {
-        prepareInvocation(isCurrent: { true })()
+        prepareInvocation(run: ScriptRun(timeout: metadata?.timeout), isCurrent: { true })()
     }
 
-    func prepareInvocation(isCurrent: @escaping () -> Bool) -> () -> String? {
+    func prepareInvocation(run: ScriptRun, isCurrent: @escaping () -> Bool) -> () -> String? {
         onPluginMain {
             let environment = env
             let runInBash = metadata?.shouldRunInBash ?? true
             let command = file
-            return prepareInvocation(isCurrent: isCurrent) {
+            return prepareInvocation(isCurrent: isCurrent, run: run) {
                 do {
-                    let output = try runScript(to: command, env: environment, runInBash: runInBash)
+                    let output = try runScript(to: command, env: environment, runInBash: runInBash, launchProcess: run.launch)
                     return PluginInvocationResult(content: output.out, errorOutput: output.err)
                 } catch {
                     return PluginInvocationResult(error: error, message: (error as? ShellOutError)?.message ?? error.localizedDescription)

@@ -3,7 +3,8 @@
 //  SwiftBar
 //
 //  Modern implementation of LaunchAtLogin using ServiceManagement API
-//  Compatible with macOS 13.0+ including macOS Sequoia
+//  Uses SMAppService on macOS 13.0+ including macOS Sequoia, and the embedded
+//  login helper with SMLoginItemSetEnabled on macOS 12
 //
 //  Based on https://github.com/sindresorhus/LaunchAtLogin-Modern
 //
@@ -49,8 +50,7 @@ public enum ModernLaunchAtLogin {
                     isLegacyEnabled: SMAppService.loginItem(identifier: legacyHelperIdentifier).status == .enabled
                 )
             } else {
-                // Fallback for older macOS versions
-                return false
+                return isLegacyLoginItemEnabled()
             }
         }
         set {
@@ -89,7 +89,11 @@ public enum ModernLaunchAtLogin {
                     }
                 }
             } else {
-                logger.warning("Launch at login requires macOS 13.0 or later")
+                serviceQueue.sync {
+                    if !setLegacyLoginItem(enabled: newValue) {
+                        logger.error("Failed to \(newValue ? "enable" : "disable", privacy: .public) the login item helper")
+                    }
+                }
             }
         }
     }
@@ -107,18 +111,25 @@ public enum ModernLaunchAtLogin {
 }
 
 private protocol LegacyLoginItemDisabling {
-    static func disable(_ identifier: CFString)
+    static func setEnabled(_ identifier: CFString, _ enabled: Bool) -> Bool
+    static func jobs() -> [[String: Any]]
 }
 
-/// `SMLoginItemSetEnabled` is deprecated since macOS 13, but it is the API
-/// that created pre-2.1.0 registrations and the reliable way to clear them on
-/// systems where `SMAppService` does not bridge to them. The deprecated call
+/// `SMLoginItemSetEnabled` is deprecated since macOS 13, but it is the only
+/// API on macOS 12, the one that created pre-2.1.0 registrations and the
+/// reliable way to clear them on systems where `SMAppService` does not bridge
+/// to them. The deprecated call
 /// lives in a deprecated witness and is reached through the protocol, which
 /// contains the deprecation warning to this shim.
 private enum LegacyLoginItemShim: LegacyLoginItemDisabling {
     @available(macOS, deprecated: 13.0)
-    static func disable(_ identifier: CFString) {
-        _ = SMLoginItemSetEnabled(identifier, false)
+    static func setEnabled(_ identifier: CFString, _ enabled: Bool) -> Bool {
+        SMLoginItemSetEnabled(identifier, enabled)
+    }
+
+    @available(macOS, deprecated: 10.10)
+    static func jobs() -> [[String: Any]] {
+        SMCopyAllJobDictionaries(kSMDomainUserLaunchd)?.takeRetainedValue() as? [[String: Any]] ?? []
     }
 }
 
@@ -267,8 +278,21 @@ extension ModernLaunchAtLogin {
     /// the API that created it. The result is intentionally ignored: this
     /// backs up the `SMAppService` unregistration, it does not replace it.
     static func disableLegacyLoginItem() {
+        _ = setLegacyLoginItem(enabled: false)
+    }
+
+    private static func setLegacyLoginItem(enabled: Bool) -> Bool {
         (LegacyLoginItemShim.self as LegacyLoginItemDisabling.Type)
-            .disable(legacyHelperIdentifier as CFString)
+            .setEnabled(legacyHelperIdentifier as CFString, enabled)
+    }
+
+    /// `SMLoginItemSetEnabled` has no getter. The state is the `OnDemand` value
+    /// of the helper's launchd job, as in the LaunchAtLogin package.
+    static func isLegacyLoginItemEnabled(
+        identifier: String = legacyHelperIdentifier,
+        jobs: [[String: Any]] = (LegacyLoginItemShim.self as LegacyLoginItemDisabling.Type).jobs()
+    ) -> Bool {
+        jobs.first { $0["Label"] as? String == identifier }?["OnDemand"] as? Bool ?? false
     }
 
     /// Disable-path logic separated from the `SMAppService` calls so it can be
@@ -340,13 +364,7 @@ extension ModernLaunchAtLogin {
         }
 
         public var body: some View {
-            if #available(macOS 13.0, *) {
-                SwiftUI.Toggle(isOn: $launchAtLogin.isEnabled) { label }
-            } else {
-                SwiftUI.Toggle(isOn: .constant(false)) { label }
-                    .disabled(true)
-                    .help("Launch at login requires macOS 13.0 or later")
-            }
+            SwiftUI.Toggle(isOn: $launchAtLogin.isEnabled) { label }
         }
     }
 }

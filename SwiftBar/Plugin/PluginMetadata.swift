@@ -1,6 +1,6 @@
 import Cocoa
 import Foundation
-import SwifCron
+import os
 
 enum PluginMetadataType: String {
     case bitbar
@@ -58,13 +58,17 @@ enum PluginMetadataOption: String, CaseIterable {
     case persistentWebView
     case useTrailingStreamSeparator
     case alwaysVisible
+    case timeout
+    case refreshParams
 
     var optionType: [PluginMetadataType] {
         switch self {
         case .title, .version, .author, .github, .desc, .about, .image, .dependencies:
             [.bitbar, .xbar]
-        case .runInBash, .environment, .droptypes, .schedule, .type, .hideAbout, .hideRunInTerminal, .hideLastUpdated, .hideDisablePlugin, .hideSwiftBar, .refreshOnOpen, .collapseOnClose, .persistentWebView, .useTrailingStreamSeparator, .alwaysVisible:
+        case .runInBash, .environment, .schedule, .type, .hideAbout, .hideRunInTerminal, .hideLastUpdated, .hideDisablePlugin, .hideSwiftBar, .refreshOnOpen, .collapseOnClose, .persistentWebView, .useTrailingStreamSeparator, .alwaysVisible, .timeout, .refreshParams:
             [.swiftbar]
+        case .droptypes:
+            [.xbar, .swiftbar]
         }
     }
 }
@@ -93,6 +97,10 @@ class PluginMetadata: ObservableObject {
     @Published var persistentWebView: Bool
     @Published var useTrailingStreamSeparator: Bool
     @Published var alwaysVisible: Bool
+    /// Seconds a single run may take, or nil when it may take as long as it needs.
+    @Published var timeout: TimeInterval?
+    /// Parameters of refreshplugin links the plugin accepts.
+    @Published var refreshParams: [String]
     @Published var variables: [PluginVariable]
 
     var isEmpty: Bool {
@@ -101,18 +109,26 @@ class PluginMetadata: ObservableObject {
             && author.isEmpty
             && github.isEmpty
             && desc.isEmpty
-            && previewImageURL != nil
+            && previewImageURL == nil
             && dependencies.isEmpty
-            && aboutURL != nil
+            && aboutURL == nil
+            && environment.isEmpty
+            && dropTypes.allSatisfy(\.isEmpty)
+            && !hasDisplayedSettings
+    }
+
+    /// Whether the About window lists any plugin settings.
+    var hasDisplayedSettings: Bool {
+        type != .Executable || !schedule.isEmpty || !runInBash || refreshOnOpen || collapseOnClose || persistentWebView
     }
 
     var nextDate: Date? {
         // parse schedule string and return the minimum date
-        let date = schedule.components(separatedBy: "|").compactMap { try? SwifCron($0).next() }.reduce(Date.distantFuture, min)
-        return date == Date.distantFuture ? nil : date
+        let now = Date()
+        return CronSchedule.expressions(in: schedule).compactMap { CronSchedule($0)?.next(after: now) }.min()
     }
 
-    init(name: String = "", version: String = "", author: String = "", github: String = "", desc: String = "", previewImageURL: URL? = nil, dependencies: [String] = [], aboutURL: URL? = nil, dropTypes: [String] = [], schedule: String = "", type: PluginType = .Executable, hideAbout: Bool = false, hideRunInTerminal: Bool = false, hideLastUpdated: Bool = false, hideDisablePlugin: Bool = false, hideSwiftBar: Bool = false, environment: [String: String] = [:], runInBash: Bool = true, refreshOnOpen: Bool = false, collapseOnClose: Bool = false, persistentWebView: Bool = false, useTrailingStreamSeparator: Bool = false, alwaysVisible: Bool = false, variables: [PluginVariable] = []) {
+    init(name: String = "", version: String = "", author: String = "", github: String = "", desc: String = "", previewImageURL: URL? = nil, dependencies: [String] = [], aboutURL: URL? = nil, dropTypes: [String] = [], schedule: String = "", type: PluginType = .Executable, hideAbout: Bool = false, hideRunInTerminal: Bool = false, hideLastUpdated: Bool = false, hideDisablePlugin: Bool = false, hideSwiftBar: Bool = false, environment: [String: String] = [:], runInBash: Bool = true, refreshOnOpen: Bool = false, collapseOnClose: Bool = false, persistentWebView: Bool = false, useTrailingStreamSeparator: Bool = false, alwaysVisible: Bool = false, timeout: TimeInterval? = nil, refreshParams: [String] = [], variables: [PluginVariable] = []) {
         self.name = name
         self.version = version
         self.author = author
@@ -136,6 +152,8 @@ class PluginMetadata: ObservableObject {
         self.persistentWebView = persistentWebView
         self.useTrailingStreamSeparator = useTrailingStreamSeparator
         self.alwaysVisible = alwaysVisible
+        self.timeout = timeout
+        self.refreshParams = refreshParams
         self.variables = variables
     }
 
@@ -146,14 +164,36 @@ class PluginMetadata: ObservableObject {
         return runInBash
     }
 
+    private static func tagValue(named name: String, types: [PluginMetadataType], in script: String) -> String {
+        let values = types.compactMap { prefix in
+            script.slice(from: "<\(prefix).\(name)>", to: "</\(prefix).\(name)>")
+        }
+        return values.last ?? ""
+    }
+
+    private static func pluginType(script: String) -> PluginType {
+        let value = tagValue(named: PluginMetadataOption.type.rawValue, types: PluginMetadataOption.type.optionType, in: script)
+        return PluginType(rawValue: value.capitalized) ?? .Executable
+    }
+
+    /// The type a plugin file declares, without parsing the rest of its metadata.
+    static func pluginType(fileURL: URL) -> PluginType {
+        // Metadata in extended attributes replaces the one in the script
+        guard let script = attributeMetadata(fileURL: fileURL) ?? (try? String(contentsOf: fileURL)) else {
+            return .Executable
+        }
+        return pluginType(script: script)
+    }
+
     static func parser(script: String) -> PluginMetadata {
         func getTagValue(tag: PluginMetadataOption) -> String {
-            let values = tag.optionType.compactMap { prefix -> String? in
-                let openTag = "<\(prefix).\(tag.rawValue)>"
-                let closeTag = "</\(prefix).\(tag.rawValue)>"
-                return script.slice(from: openTag, to: closeTag)
-            }
-            return values.last ?? ""
+            tagValue(named: tag.rawValue, types: tag.optionType, in: script)
+        }
+
+        func getList(tag: PluginMetadataOption) -> [String] {
+            getTagValue(tag: tag).components(separatedBy: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
         }
 
         // Parse variable tags like <xbar.var>string(VAR_LOCATION="Cupertino"): Your location.</xbar.var>
@@ -225,8 +265,22 @@ class PluginMetadata: ObservableObject {
             imageURL = URL(string: getTagValue(tag: .image))
         }
         var aboutURL: URL?
-        if !getTagValue(tag: .about).isEmpty {
-            aboutURL = URL(string: getTagValue(tag: .about))
+        // xbar documents this tag as `abouturl`
+        for name in [PluginMetadataOption.about.rawValue, "abouturl"] where aboutURL == nil {
+            aboutURL = URL(string: tagValue(named: name, types: PluginMetadataOption.about.optionType, in: script))
+        }
+
+        let schedule = getTagValue(tag: .schedule)
+        for expression in CronSchedule.expressions(in: schedule) where CronSchedule(expression) == nil {
+            os_log("Ignoring invalid cron expression: %{public}@", log: Log.plugin, type: .error, expression)
+        }
+
+        var timeout: TimeInterval?
+        let timeoutValue = getTagValue(tag: .timeout).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let seconds = TimeInterval(timeoutValue), seconds.isFinite, seconds > 0 {
+            timeout = seconds
+        } else if !timeoutValue.isEmpty {
+            os_log("Ignoring invalid plugin timeout: %{public}@", log: Log.plugin, type: .error, timeoutValue)
         }
 
         // Parse variables from var tags
@@ -291,11 +345,11 @@ class PluginMetadata: ObservableObject {
                               github: getTagValue(tag: .github),
                               desc: getTagValue(tag: .desc),
                               previewImageURL: imageURL,
-                              dependencies: getTagValue(tag: .dependencies).components(separatedBy: ","),
+                              dependencies: getList(tag: .dependencies),
                               aboutURL: aboutURL,
-                              dropTypes: getTagValue(tag: .droptypes).components(separatedBy: ","),
-                              schedule: getTagValue(tag: .schedule),
-                              type: PluginType(rawValue: getTagValue(tag: .type).capitalized) ?? .Executable,
+                              dropTypes: getList(tag: .droptypes),
+                              schedule: schedule,
+                              type: pluginType(script: script),
                               hideAbout: getTagValue(tag: .hideAbout) == "true",
                               hideRunInTerminal: getTagValue(tag: .hideRunInTerminal) == "true",
                               hideLastUpdated: getTagValue(tag: .hideLastUpdated) == "true",
@@ -308,17 +362,23 @@ class PluginMetadata: ObservableObject {
                               persistentWebView: getTagValue(tag: .persistentWebView) == "true" ? true : false,
                               useTrailingStreamSeparator: getTagValue(tag: .useTrailingStreamSeparator) == "true" ? true : false,
                               alwaysVisible: getTagValue(tag: .alwaysVisible) == "true",
+                              timeout: timeout,
+                              refreshParams: getList(tag: .refreshParams),
                               variables: variables)
     }
 
-    static func parser(fileURL: URL) -> PluginMetadata? {
+    private static func attributeMetadata(fileURL: URL) -> String? {
         guard let base64 = try? fileURL.extendedAttribute(forName: "com.ameba.SwiftBar"),
               let decodedData = Data(base64Encoded: base64),
               let decodedString = String(data: decodedData, encoding: .utf8)
         else {
             return nil
         }
-        return parser(script: decodedString)
+        return decodedString
+    }
+
+    static func parser(fileURL: URL) -> PluginMetadata? {
+        attributeMetadata(fileURL: fileURL).map { parser(script: $0) }
     }
 
     static func writeMetadata(metadata: PluginMetadata, fileURL: URL) {
@@ -388,14 +448,199 @@ class PluginMetadata: ObservableObject {
                 value = useTrailingStreamSeparator ? "true" : ""
             case .alwaysVisible:
                 value = alwaysVisible ? "true" : ""
+            case .timeout:
+                value = timeout.map { String(format: "%g", $0) } ?? ""
+            case .refreshParams:
+                value = refreshParams.joined(separator: ",")
             }
             guard !value.isEmpty else { continue }
             let tag = option
             let prefix = tag.optionType.last!.rawValue
-            result.append("\n<\(prefix).\(tag)>\(value)</\(prefix).\(tag)>")
+            result.append("\n<\(prefix).\(tag.rawValue)>\(value)</\(prefix).\(tag.rawValue)>")
         }
 
         return result.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+// MARK: - Cron Schedule
+
+/// A cron expression with five fields, or six when it starts with seconds.
+///
+/// Times are wall clock times. When clocks go forward over a run at a fixed time,
+/// it runs right after the change. When they go back, it runs only the first time.
+/// Expressions with `*` in the minute or hour field simply follow the clock.
+struct CronSchedule {
+    private let seconds: [Int]
+    private let minutes: [Int]
+    private let hours: [Int]
+    private let daysOfMonth: Set<Int>
+    private let months: Set<Int>
+    private let daysOfWeek: Set<Int>
+    private let matchesEitherDay: Bool
+    private let isFixedTime: Bool
+
+    private static let monthNames = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+    private static let weekdayNames = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+    /// Longer than any gap between leap days, including the eight years around 2100.
+    private static let searchedMonths = 40 * 12
+
+    static func expressions(in schedule: String) -> [String] {
+        schedule.components(separatedBy: "|")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    init?(_ expression: String) {
+        var fields = expression.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
+        if fields.count == 5 { fields.insert("0", at: 0) }
+        guard fields.count == 6,
+              let seconds = Self.values(of: fields[0], in: 0 ... 59),
+              let minutes = Self.values(of: fields[1], in: 0 ... 59),
+              let hours = Self.values(of: fields[2], in: 0 ... 23),
+              let daysOfMonth = Self.values(of: fields[3], in: 1 ... 31),
+              let months = Self.values(of: fields[4], in: 1 ... 12, names: Self.monthNames, firstName: 1),
+              let daysOfWeek = Self.values(of: fields[5], in: 0 ... 7, names: Self.weekdayNames, firstName: 0)
+        else { return nil }
+
+        self.seconds = seconds.sorted()
+        self.minutes = minutes.sorted()
+        self.hours = hours.sorted()
+        self.daysOfMonth = daysOfMonth
+        self.months = months
+        self.daysOfWeek = Set(daysOfWeek.map { $0 % 7 })
+        // Standard cron: when both day fields are restricted, either one is enough.
+        matchesEitherDay = !fields[3].hasPrefix("*") && !fields[5].hasPrefix("*")
+        isFixedTime = !fields[1].hasPrefix("*") && !fields[2].hasPrefix("*")
+    }
+
+    private static func values(of field: String, in range: ClosedRange<Int>, names: [String] = [], firstName: Int = 0) -> Set<Int>? {
+        func number(_ text: Substring) -> Int? {
+            if let index = names.firstIndex(of: String(text)) { return index + firstName }
+            guard !text.isEmpty, text.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let value = Int(text), range.contains(value) else { return nil }
+            return value
+        }
+
+        var result: Set<Int> = []
+        for part in field.split(separator: ",", omittingEmptySubsequences: false) {
+            let stepParts = part.split(separator: "/", omittingEmptySubsequences: false)
+            var step = 1
+            if stepParts.count == 2 {
+                guard let value = Int(stepParts[1]), value > 0 else { return nil }
+                step = value
+            } else if stepParts.count > 2 {
+                return nil
+            }
+
+            var first = range.lowerBound
+            // 7 is another name for Sunday, so open-ended weekday ranges stop before it.
+            var last = names == weekdayNames ? 6 : range.upperBound
+            if stepParts[0] != "*" {
+                let bounds = stepParts[0].split(separator: "-", omittingEmptySubsequences: false)
+                guard bounds.count <= 2, let start = number(bounds[0]) else { return nil }
+                first = start
+                if bounds.count == 2 {
+                    guard let end = number(bounds[1]) else { return nil }
+                    // A range up to Sunday, such as fri-sun, ends the week.
+                    last = bounds[1] == "sun" && start > 0 ? 7 : end
+                } else {
+                    last = stepParts.count == 1 ? start : max(start, last)
+                }
+            }
+            guard first <= last else { return nil }
+            result.formUnion(stride(from: first, through: last, by: step))
+        }
+        return result
+    }
+
+    /// The first run after `date` in the time zone of `calendar`, or nil if the schedule never matches.
+    func next(after date: Date, calendar: Calendar = .autoupdatingCurrent) -> Date? {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+
+        let earliest = Int(date.timeIntervalSince1970.rounded(.down)) + 1
+        let start = gregorian.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: TimeInterval(earliest)))
+        guard let startYear = start.year, let startMonth = start.month, let startDay = start.day else { return nil }
+
+        for offset in 0 ... Self.searchedMonths {
+            let year = startYear + (startMonth - 1 + offset) / 12
+            let month = (startMonth - 1 + offset) % 12 + 1
+            guard months.contains(month),
+                  let monthStart = gregorian.date(from: DateComponents(year: year, month: month, day: 1, hour: 12)),
+                  let days = gregorian.range(of: .day, in: .month, for: monthStart)
+            else { continue }
+            let firstWeekday = gregorian.component(.weekday, from: monthStart) - 1
+
+            for day in days where offset > 0 || day >= startDay {
+                let matchesDayOfMonth = daysOfMonth.contains(day)
+                let matchesDayOfWeek = daysOfWeek.contains((firstWeekday + day - 1) % 7)
+                guard matchesEitherDay ? matchesDayOfMonth || matchesDayOfWeek : matchesDayOfMonth && matchesDayOfWeek else { continue }
+                // Noon exists on every day; midnight may be skipped by a clock change.
+                if let noon = gregorian.date(from: DateComponents(year: year, month: month, day: day, hour: 12)),
+                   let match = firstRun(onDayOf: noon, notBefore: earliest, calendar: gregorian)
+                {
+                    return Date(timeIntervalSince1970: TimeInterval(match))
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Walks the parts of a day between clock changes. Instants are seconds since 1970,
+    /// clock times are seconds since midnight.
+    private func firstRun(onDayOf noon: Date, notBefore earliest: Int, calendar: Calendar) -> Int? {
+        guard let interval = calendar.dateInterval(of: .day, for: noon) else { return nil }
+        let timeZone = calendar.timeZone
+        let dayEnd = Int(interval.end.timeIntervalSince1970)
+        var partStart = Int(interval.start.timeIntervalSince1970)
+        // The offset before the day tells whether it starts with a clock change.
+        var utcOffset = timeZone.secondsFromGMT(for: interval.start.addingTimeInterval(-1))
+        let noonClock = Int(noon.timeIntervalSince1970) + timeZone.secondsFromGMT(for: noon)
+        let midnight = noonClock - 12 * 3600
+        // Clock times before this one have already occurred today.
+        var reachedClock = 0
+
+        while partStart < dayEnd {
+            let newOffset = timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(partStart)))
+            let clockBefore = max(0, partStart + utcOffset - midnight)
+            let clockAfter = partStart + newOffset - midnight
+            utcOffset = newOffset
+            if isFixedTime, partStart >= earliest, clockBefore < clockAfter,
+               firstMatch(from: clockBefore, before: clockAfter) != nil
+            {
+                return partStart
+            }
+
+            var partEnd = dayEnd
+            if let change = timeZone.nextDaylightSavingTimeTransition(after: Date(timeIntervalSince1970: TimeInterval(partStart))) {
+                partEnd = min(dayEnd, Int(change.timeIntervalSince1970))
+            }
+            guard partEnd > partStart else { return nil }
+
+            var from = max(partStart, earliest) + utcOffset - midnight
+            if isFixedTime { from = max(from, reachedClock) }
+            let clockEnd = partEnd + utcOffset - midnight
+            if let match = firstMatch(from: from, before: clockEnd) {
+                return match - utcOffset + midnight
+            }
+            reachedClock = max(reachedClock, clockEnd)
+            partStart = partEnd
+        }
+        return nil
+    }
+
+    private func firstMatch(from start: Int, before end: Int) -> Int? {
+        for hour in hours where hour * 3600 + 3599 >= start {
+            for minute in minutes where hour * 3600 + minute * 60 + 59 >= start {
+                for second in seconds {
+                    let time = hour * 3600 + minute * 60 + second
+                    guard time >= start else { continue }
+                    return time < end ? time : nil
+                }
+            }
+        }
+        return nil
     }
 }
 

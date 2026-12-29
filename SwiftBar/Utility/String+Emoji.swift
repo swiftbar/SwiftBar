@@ -1087,10 +1087,21 @@ let emoji: [String: String] = [
 extension String {
     func emojify() -> Self {
         guard contains(":") else { return self }
-        var out = self
-        for (k, v) in emoji {
-            out = out.replacingOccurrences(of: k, with: v)
+        var out = ""
+        var rest = self[...]
+        while let start = rest.firstIndex(of: ":"),
+              let end = rest[rest.index(after: start)...].firstIndex(of: ":")
+        {
+            if let replacement = emoji[String(rest[start ... end])] {
+                out += rest[..<start]
+                out += replacement
+                rest = rest[rest.index(after: end)...]
+            } else {
+                // The second colon can open the next candidate
+                out += rest[..<end]
+                rest = rest[end...]
+            }
         }
-        return out
+        return out + rest
     }
 }

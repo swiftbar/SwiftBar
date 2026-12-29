@@ -24,13 +24,13 @@ struct PluginErrorView: View {
     }
 
     func errorMessage() -> String {
-        switch plugin.type {
-        case .Executable, .Streamable:
-            (plugin.error as? ShellOutError)?.message ?? "none"
-        case .Shortcut:
-            (plugin.error as? RunShortcutError)?.message ?? "none"
-        case .Ephemeral:
-            "none"
+        switch plugin.error {
+        case let error as ShellOutError:
+            error.message
+        case let error as RunShortcutError:
+            error.message
+        default:
+            plugin.error?.localizedDescription ?? "none"
         }
     }
 

@@ -11,6 +11,11 @@ class PluginRepository: ObservableObject {
 
     @Published var categories: [String] = []
     @Published var plugins: [String: [RepositoryPlugin.Plugin]] = [:]
+    /// The category list could not be loaded.
+    @Published var loadFailed = false
+    /// Categories whose plugins could not be loaded.
+    @Published var failedCategories: Set<String> = []
+    private var isLoadingCategories = false
 
     init() {
         refreshRepositoryData()
@@ -30,14 +35,32 @@ class PluginRepository: ObservableObject {
 
     func searchPlugins(with searchString: String) -> [RepositoryPlugin.Plugin] {
         plugins.flatMap(\.value)
-            .filter { $0.bagOfWords.contains(searchString.lowercased()) }
+            .filter { $0.matches(searchString) }
             .sorted(by: { $0.title > $1.title })
     }
 
+    /// Loads what is missing, for example after SwiftBar started without a network.
+    func refreshIfNeeded() {
+        if categories.isEmpty {
+            guard !isLoadingCategories else { return }
+            refreshRepositoryData()
+        } else {
+            failedCategories.forEach { getPlugins(category: $0) }
+        }
+    }
+
     func refreshRepositoryData(ignoreCache: Bool = false) {
+        loadFailed = false
+        isLoadingCategories = true
         PluginRepositoryAPI.categories(ignoreCache: ignoreCache)
             .map(\.categories)
-            .sink(receiveCompletion: { _ in },
+            .sink(receiveCompletion: { [weak self] completion in
+                      self?.isLoadingCategories = false
+                      if case let .failure(error) = completion {
+                          os_log("Failed to load plugin repository: %{public}@", log: Log.repository, type: .error, String(describing: error))
+                          self?.loadFailed = true
+                      }
+                  },
                   receiveValue: { [weak self] in
                       let cats = $0.map(\.text)
                       self?.categories = cats
@@ -47,9 +70,15 @@ class PluginRepository: ObservableObject {
     }
 
     func getPlugins(category: String, ignoreCache: Bool = false) {
+        failedCategories.remove(category)
         PluginRepositoryAPI.plugins(category: category, ignoreCache: ignoreCache)
             .map(\.plugins)
-            .sink(receiveCompletion: { _ in },
+            .sink(receiveCompletion: { [weak self] completion in
+                      if case let .failure(error) = completion {
+                          os_log("Failed to load plugin category %{public}@: %{public}@", log: Log.repository, type: .error, category, String(describing: error))
+                          self?.failedCategories.insert(category)
+                      }
+                  },
                   receiveValue: { [weak self] in
                       self?.plugins[category] = $0
                   })
@@ -159,10 +188,19 @@ struct RepositoryPlugin: Codable {
         var sourceFileURL: URL? {
             let url = PreferencesStore.shared.pluginRepositoryURL
             if url.absoluteString.hasPrefix("https://xbarapp.com/") {
-                return URL(string: "https://raw.githubusercontent.com/matryer/xbar-plugins/master/\(path)")
+                return URL(string: "https://raw.githubusercontent.com/matryer/xbar-plugins/master/")?.appendingPathComponent(path)
             }
 
             return url.appendingPathComponent(path)
+        }
+
+        /// The repository supplies this link, so only web pages are accepted.
+        var webAboutURL: URL? {
+            guard let url = URL(string: aboutURL),
+                  ["http", "https"].contains(url.scheme?.lowercased()),
+                  url.host?.isEmpty == false
+            else { return nil }
+            return url
         }
 
         var mainAuthor: Author? {
@@ -177,12 +215,10 @@ struct RepositoryPlugin: Codable {
             mainAuthor?.githubUsername
         }
 
-        var bagOfWords: [String] {
-            var out: [String] = []
-            [title, author, desc].compactMap { $0 }.forEach { str in
-                out.append(contentsOf: str.lowercased().components(separatedBy: .whitespaces))
-            }
-            return out
+        /// Every search term must occur somewhere in the title, author or description.
+        func matches(_ searchString: String) -> Bool {
+            let text = [title, author, desc].joined(separator: "\n").lowercased()
+            return searchString.lowercased().split(whereSeparator: \.isWhitespace).allSatisfy(text.contains)
         }
     }
 

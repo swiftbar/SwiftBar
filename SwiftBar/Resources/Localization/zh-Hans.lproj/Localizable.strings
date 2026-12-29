@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "终端";
 "PF_HIDE_SWIFTBAR_ICON" = "隐藏 SwiftBar 图标";
 "PF_STEALTH_MODE" = "在菜单栏隐藏 SwiftBar";
+"PF_LINK_PERMISSIONS" = "链接";
+"PF_RESET_LINK_PERMISSIONS" = "重置允许的命令和值";
 "PF_CHECK_FOR_UPDATE" = "更新";
 "PF_CHECK_FOR_UPDATES" = "检查更新";
 "PR_INCLUDE_BETA_UPDATES" = "包括预发布版本";
@@ -90,6 +92,7 @@
 "PR_INSTALL_STATUS_INSTALLED" = "已安装";
 "PR_INSTALL_STATUS_FAILED" = "失败";
 "PR_INSTALL_STATUS_DOWNLOADING" = "下载中…";
+"PR_LOAD_FAILED_MESSAGE" = "无法加载插件仓库";
 
 
 //App strings
@@ -104,8 +107,42 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "打开菜单栏设置";
 "APP_DISMISS" = "关闭";
 "APP_QUIT" = "退出 SwiftBar";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "插件运行时间超过了 <seconds> 秒的时限，已被停止。";
 "OK" = "确定";
 "CANCEL" = "取消";
+"APP_IMPORT_FROM_LINK_TITLE" = "要安装此插件吗？";
+"APP_IMPORT_FROM_LINK_INFO" = "一个链接请求 SwiftBar 安装下方的插件。插件可以在您的 Mac 上运行任何命令。请仅在信任来源时继续。";
+"APP_IMPORT_FROM_LINK_ACTION" = "安装";
+"APP_LINK_COMMAND_TITLE" = "要运行此命令吗？";
+"APP_LINK_COMMAND_INFO" = "此命令来自链接，而不是已安装的插件。请仅在信任链接来源时运行。";
+"APP_LINK_COMMAND_RUN_ONCE" = "运行一次";
+"APP_LINK_COMMAND_ALWAYS_ALLOW" = "始终允许";
+"APP_LINK_PARAMETERS_TITLE" = "要将这些值传递给插件吗？";
+"APP_LINK_PARAMETERS_INFO" = "某个链接想使用这些值刷新下方的插件。插件可能会将值作为命令运行。请仅在信任链接来源时允许。";
+"APP_LINK_ALLOW_ONCE" = "允许一次";
+"APP_LINK_DETAILS_LENGTH" = "文本共 %d 个字符。请滚动以阅读全部内容。";
+"APP_PLUGIN_FOLDER_MISSING_TITLE" = "找不到插件文件夹";
+"APP_PLUGIN_FOLDER_MISSING_INFO" = "“%@”不可用。它可能位于未连接的磁盘上。文件夹恢复后，SwiftBar 会加载插件。";
+"APP_CHOOSE_ANOTHER_FOLDER" = "选择其他文件夹…";
+"APP_RETRY" = "重试";
+"APP_CONTINUE" = "继续";
+
+//Main menu strings
+"MM_EDIT" = "编辑";
+"MM_UNDO" = "撤销";
+"MM_REDO" = "重做";
+"MM_CUT" = "剪切";
+"MM_COPY" = "拷贝";
+"MM_PASTE" = "粘贴";
+"MM_SELECT_ALL" = "全选";
+"MM_WINDOW" = "窗口";
+"MM_MINIMIZE" = "最小化";
+"MM_ZOOM" = "缩放";
+"MM_CLOSE" = "关闭";
+"MM_BRING_ALL_TO_FRONT" = "前置全部窗口";
+"MM_HIDE" = "隐藏 SwiftBar";
+"MM_HIDE_OTHERS" = "隐藏其他";
+"MM_SHOW_ALL" = "全部显示";
 
 // Plugin Repository Categories
 "CAT_AWS" = "亚马逊云服务(AWS)";

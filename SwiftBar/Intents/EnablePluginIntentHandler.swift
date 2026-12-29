@@ -5,7 +5,8 @@ public class EnablePluginIntentHandler: NSObject, EnablePluginIntentHandling {
     public func handle(intent: EnablePluginIntent, completion: @escaping (EnablePluginIntentResponse) -> Void) {
         DispatchQueue.main.async {
             guard let pluginID = intent.plugin?.identifier,
-                  let plugin = delegate.pluginManager.plugins.first(where: { $0.id == pluginID })
+                  // Actions saved by older versions hold the file name of a streamable plugin.
+                  let plugin = delegate.pluginManager.getPluginByNameOrID(identifier: pluginID)
             else {
                 completion(EnablePluginIntentResponse(code: .failure, userActivity: nil))
                 return

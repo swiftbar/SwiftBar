@@ -41,6 +41,10 @@ struct NotificationActionTests {
         plugin.refreshEnv = ["TOKEN": "notification-request"]
         app.pluginManager.plugins = [plugin]
         let command = try #require(MenuLineParameters(line: "Run | bash=\(script.path) terminal=false").json)
+        // A command in a notification came from a link and needs the user's approval.
+        let approvedCommand = LinkCommand(kind: .bash, command: script.path, arguments: [])
+        app.prefs.allowedLinkCommands.append(approvedCommand)
+        defer { app.prefs.allowedLinkCommands.removeAll { $0 == approvedCommand } }
         let payload: [AnyHashable: Any] = [SystemNotificationName.pluginID: plugin.id, SystemNotificationName.command: command]
         let completedOnMain = await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
@@ -2568,12 +2572,17 @@ struct MenubarItemMenuAttachmentTests {
         // HotKey retains the firing shortcut until its handler returns.
         // Keep that same lifetime while production code rebuilds the menu.
         withExtendedLifetime(callbackShortcut) {
-            let title = changedHeader ? "Changed" : "Title"
-            item._updateMenu(content: "\(title) | shortcut=cmd+ctrl+option+f18\n---\nAfter")
+            if changedHeader {
+                item._updateMenu(content: "Changed\n---\nAfter")
+            }
+            item._updateMenu(content: "Title | shortcut=cmd+ctrl+option+f18\n---\nAfter")
         }
-        callbackShortcut.isPaused = true
+        if changedHeader {
+            callbackShortcut.isPaused = true
+        }
         let replacement = try #require(item.hotKeys.first)
-        #expect(replacement !== callbackShortcut)
+        // An unchanged shortcut keeps its registration.
+        #expect((replacement !== callbackShortcut) == changedHeader)
         var probe: EventHotKeyRef?
         let result = RegisterEventHotKey(combo.carbonKeyCode, combo.carbonModifiers,
                                         EventHotKeyID(signature: 0x54455354, id: 1),

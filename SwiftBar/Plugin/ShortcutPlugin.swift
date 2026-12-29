@@ -46,7 +46,7 @@ class ShortcutPlugin: TimerArmingPlugin, Identifiable, ObservableObject {
     var repeatString: String
     var cronString: String
     var refreshEnv: [String: String] = [:]
-    @Published var enabled: Bool = true
+    private var enabledCancellable: AnyCancellable?
     var operation: Operation?
 
     private let contentStorage = LockedValue<String?>("...")
@@ -84,8 +84,17 @@ class ShortcutPlugin: TimerArmingPlugin, Identifiable, ObservableObject {
         repeatString = persistentItem.repeatString
         cronString = persistentItem.cronString
         lastState = .Loading
-        updateInterval = parseRefreshInterval(intervalStr: repeatString, baseUpdateinterval: updateInterval) ?? updateInterval
-        enabled = !prefs.disabledPlugins.contains(id)
+        if let interval = parseRefreshInterval(intervalStr: repeatString, baseUpdateinterval: updateInterval),
+           interval > 0, interval.isFinite
+        {
+            updateInterval = interval
+        }
+        // Views read `enabled` straight from the preferences, so forward their changes.
+        enabledCancellable = prefs.$disabledPlugins
+            .map { [id] in $0.contains(id) }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
         os_log("Initialized Shortcut plugin\n%{public}@", log: Log.plugin, description)
         refresh(reason: .FirstLaunch)
     }
@@ -146,10 +155,10 @@ class ShortcutPlugin: TimerArmingPlugin, Identifiable, ObservableObject {
     }
 
     func invoke() -> String? {
-        prepareInvocation(isCurrent: { true })()
+        prepareInvocation(run: ScriptRun(), isCurrent: { true })()
     }
 
-    func prepareInvocation(isCurrent: @escaping () -> Bool) -> () -> String? {
+    func prepareInvocation(run _: ScriptRun, isCurrent: @escaping () -> Bool) -> () -> String? {
         onPluginMain {
             let manager = shortcutsManager
             let name = shortcut

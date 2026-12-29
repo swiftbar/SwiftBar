@@ -18,6 +18,11 @@ class Environment {
         case osVersionPatch = "OS_VERSION_PATCH"
         case osAppearance = "OS_APPEARANCE"
         case swiftBarPluginPackagePath = "SWIFTBAR_PLUGIN_PACKAGE_PATH"
+        case packageDir = "PACKAGE_DIR"
+        case packageLibDir = "PACKAGE_LIB_DIR"
+        case packageBinDir = "PACKAGE_BIN_DIR"
+        case packageAssetsDir = "PACKAGE_ASSETS_DIR"
+        case packageResourcesDir = "PACKAGE_RESOURCES_DIR"
         case osLastSleepTime = "OS_LAST_SLEEP_TIME"
         case osLastWakeTime = "OS_LAST_WAKE_TIME"
     }

@@ -43,82 +43,88 @@ struct MenuLineParameters: Codable, Equatable {
     }
 
     static func getParams(from line: String) -> [String: String] {
-        // Manual parameter parser that properly handles quoted values with spaces
+        // Manual parameter parser that properly handles quoted values with spaces.
+        // It works on UTF-8 bytes: all delimiters are ASCII, and values can be
+        // base64 images hundreds of kilobytes long.
         var params: [String: String] = [:]
-        let chars = Array(line)
+        let bytes = Array(line.utf8)
         var currentPos = 0
 
-        while currentPos < chars.count {
+        while currentPos < bytes.count {
             // Skip whitespace
-            while currentPos < chars.count && (chars[currentPos] == " " || chars[currentPos] == "\t") {
+            while currentPos < bytes.count, isBlank(bytes[currentPos]) {
                 currentPos += 1
             }
 
             // End of string?
-            if currentPos >= chars.count {
+            if currentPos >= bytes.count {
                 break
             }
 
             // Extract key
             let keyStart = currentPos
-            while currentPos < chars.count && chars[currentPos] != "=" {
+            while currentPos < bytes.count, bytes[currentPos] != equalsSign {
                 currentPos += 1
             }
 
             // If we didn't find an equals sign, this isn't a valid parameter
-            if currentPos >= chars.count || chars[currentPos] != "=" {
+            if currentPos >= bytes.count {
                 break
             }
 
-            let keyString = String(chars[keyStart ..< currentPos]).trimmingCharacters(in: .whitespaces).lowercased()
+            let keyString = String(decoding: bytes[keyStart ..< currentPos], as: UTF8.self).trimmingCharacters(in: .whitespaces).lowercased()
+            let blankBeforeEquals = currentPos > keyStart && isBlank(bytes[currentPos - 1])
             currentPos += 1 // Skip the equals sign
 
             // Skip whitespace after equals sign
-            while currentPos < chars.count, chars[currentPos] == " " || chars[currentPos] == "\t" {
+            let valueSearchStart = currentPos
+            while currentPos < bytes.count, isBlank(bytes[currentPos]) {
                 currentPos += 1
             }
 
+            // `key= other=value` leaves the value empty. With blanks on both
+            // sides, `key = a=b`, the author spaces out the equals sign and
+            // the next word is the value.
+            if currentPos > valueSearchStart, !blankBeforeEquals,
+               startsParameter(bytes, at: currentPos)
+            {
+                params[keyString] = ""
+                continue
+            }
+
             // Extract value
-            var value = ""
+            let value: String
 
             // Check if value is quoted
-            if currentPos < chars.count, chars[currentPos] == "\"" || chars[currentPos] == "'" {
-                let quoteChar = chars[currentPos]
+            if currentPos < bytes.count, bytes[currentPos] == UInt8(ascii: "\"") || bytes[currentPos] == UInt8(ascii: "'") {
+                let quoteChar = bytes[currentPos]
                 currentPos += 1 // Skip opening quote
+                let valueStart = currentPos
 
-                // Parse until closing quote
-                var escaped = false
-                while currentPos < chars.count {
-                    let c = chars[currentPos]
+                // Parse until closing quote. An escaped character never closes
+                // the quote; both the backslash and the character stay in the
+                // value exactly as provided in the parameter.
+                while currentPos < bytes.count, bytes[currentPos] != quoteChar {
+                    currentPos += bytes[currentPos] == UInt8(ascii: "\\") ? 2 : 1
+                }
 
-                    if escaped {
-                        // For escaped characters, we need to preserve both the backslash
-                        // and the character exactly as provided in the parameter
-                        value.append("\\")
-                        value.append(c)
-                        escaped = false
-                    } else if c == "\\" {
-                        // Start of an escape sequence
-                        escaped = true
-                    } else if c == quoteChar {
-                        // End of quoted section
-                        currentPos += 1
-                        break
-                    } else {
-                        // Regular character
-                        value.append(c)
-                    }
-
-                    currentPos += 1
+                if currentPos < bytes.count {
+                    value = String(decoding: bytes[valueStart ..< currentPos], as: UTF8.self)
+                    currentPos += 1 // Skip closing quote
+                } else {
+                    // Without a closing quote a trailing lone backslash is dropped
+                    let end = currentPos > bytes.count ? bytes.count - 1 : bytes.count
+                    value = String(decoding: bytes[valueStart ..< end], as: UTF8.self)
+                    currentPos = bytes.count
                 }
             } else {
                 // Unquoted value - read until next whitespace
                 let valueStart = currentPos
-                while currentPos < chars.count, chars[currentPos] != " ", chars[currentPos] != "\t" {
+                while currentPos < bytes.count, !isBlank(bytes[currentPos]) {
                     currentPos += 1
                 }
 
-                value = String(chars[valueStart ..< currentPos])
+                value = String(decoding: bytes[valueStart ..< currentPos], as: UTF8.self)
             }
 
             // Add the parameter to our dictionary
@@ -126,6 +132,45 @@ struct MenuLineParameters: Codable, Equatable {
         }
 
         return params
+    }
+
+    private static let equalsSign = UInt8(ascii: "=")
+
+    private static func isBlank(_ byte: UInt8) -> Bool {
+        byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\t")
+    }
+
+    /// Whether the word at `start` is the `key=` of another parameter rather than
+    /// a value that contains an equals sign, such as a URL, `NAME=value` or padded
+    /// base64. Only a documented name makes it a parameter.
+    private static func startsParameter(_ bytes: [UInt8], at start: Int) -> Bool {
+        var pos = start
+        while pos < bytes.count, isASCIILetterOrDigit(bytes[pos]) {
+            pos += 1
+        }
+        let name = String(decoding: bytes[start ..< pos], as: UTF8.self).lowercased()
+        while pos < bytes.count, isBlank(bytes[pos]) {
+            pos += 1
+        }
+        guard pos < bytes.count, bytes[pos] == equalsSign else { return false }
+        return parameterNames.contains(name.trimmingCharacters(in: .decimalDigits))
+    }
+
+    /// Documented names, without the index of `param1` or `sfcolor2`.
+    private static let parameterNames: Set<String> = [
+        "alternate", "ansi", "badge", "bash", "checked", "color", "dropdown", "emojize", "fold", "font",
+        "href", "image", "length", "md", "param", "refresh", "sfcolor", "sfconfig", "sfimage", "sfsize",
+        "sfvalue", "shell", "shortcut", "size", "stdin", "symbolize", "templateimage", "terminal", "tooltip",
+        "trim", "valign", "webview", "webviewh", "webvieww", "width", "height", "zoom",
+    ]
+
+    private static func isASCIILetterOrDigit(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "A") ... UInt8(ascii: "Z"), UInt8(ascii: "0") ... UInt8(ascii: "9"):
+            true
+        default:
+            false
+        }
     }
 
     struct SFConfig: Codable {
@@ -242,8 +287,8 @@ struct MenuLineParameters: Codable, Equatable {
 
     var color: NSColor? {
         let colors = params["color"]?.components(separatedBy: ",")
-        let lightColor = colors?.first?.lowercased()
-        let darkColor = colors?.last?.lowercased()
+        let lightColor = colors?.first
+        let darkColor = colors?.last
         return NSColor.webColor(from: AppShared.isDarkTheme ? darkColor : lightColor)
     }
 
@@ -275,12 +320,15 @@ struct MenuLineParameters: Codable, Equatable {
     }
 
     var size: CGFloat? {
-        guard let sizeStr = params["size"], let pSize = Int(sizeStr) else { return nil }
-        return CGFloat(pSize)
+        fontSize(for: "size")
     }
 
     var sfsize: CGFloat? {
-        guard let sizeStr = params["sfsize"], let pSize = Int(sizeStr) else { return nil }
+        fontSize(for: "sfsize")
+    }
+
+    private func fontSize(for key: String) -> CGFloat? {
+        guard let sizeStr = params[key], let pSize = Double(sizeStr), pSize.isFinite, pSize > 0 else { return nil }
         return CGFloat(pSize)
     }
 
@@ -297,7 +345,7 @@ struct MenuLineParameters: Codable, Equatable {
     }
 
     var length: Int? {
-        guard let lengthStr = params["length"], let pLength = Int(lengthStr) else { return nil }
+        guard let lengthStr = params["length"], let pLength = Int(lengthStr), pLength >= 0 else { return nil }
         return pLength
     }
 
@@ -389,7 +437,8 @@ struct MenuLineParameters: Codable, Equatable {
 
     private func resizedImageIfRequested(_ image: NSImage?) -> NSImage? {
         guard let widthStr = params["width"], let width = Float(widthStr),
-              let heightStr = params["height"], let height = Float(heightStr)
+              let heightStr = params["height"], let height = Float(heightStr),
+              NSImage.canResize(toWidth: CGFloat(width), height: CGFloat(height))
         else {
             return image
         }
@@ -420,25 +469,31 @@ struct MenuLineParameters: Codable, Equatable {
     }
 
     var webViewHeight: CGFloat {
-        guard let sizeStr = params["webviewh"], let pSize = Int(sizeStr) else { return 400 }
-        return CGFloat(pSize)
+        number(for: "webviewh", in: Self.webViewDimensions) ?? 400
     }
 
     var webViewWidth: CGFloat {
-        guard let sizeStr = params["webvieww"], let pSize = Int(sizeStr) else { return 500 }
-        return CGFloat(pSize)
+        number(for: "webvieww", in: Self.webViewDimensions) ?? 500
+    }
+
+    private static let webViewDimensions: ClosedRange<Double> = 1 ... 10000
+
+    /// A range check also rejects `nan` and `inf`.
+    private func number(for key: String, in range: ClosedRange<Double>) -> CGFloat? {
+        guard let value = params[key].flatMap(Double.init), range.contains(value) else { return nil }
+        return CGFloat(value)
     }
 
     var webViewZoom: CGFloat {
         guard let zoomStr = params["zoom"] else { return 1.0 }
+        var zoom: Float?
         if zoomStr.hasSuffix("%") {
-            if let percentValue = Float(zoomStr.dropLast(1)) {
-                return CGFloat(percentValue / 100.0)
-            }
-        } else if let directValue = Float(zoomStr) {
-            return CGFloat(directValue)
+            zoom = Float(zoomStr.dropLast(1)).map { $0 / 100.0 }
+        } else {
+            zoom = Float(zoomStr)
         }
-        return 1.0
+        guard let zoom, zoom.isFinite, zoom > 0 else { return 1.0 }
+        return CGFloat(zoom)
     }
 
     var shortcut: KeyCombo? {
@@ -476,8 +531,7 @@ struct MenuLineParameters: Codable, Equatable {
     var valign: CGFloat? {
         // Parse vertical alignment offset parameter
         // Positive values move text down, negative values move text up
-        guard let valignStr = params["valign"], let offset = Float(valignStr) else { return nil }
-        return CGFloat(offset)
+        number(for: "valign", in: -100 ... 100)
     }
 
     var sfvalue: Double? {

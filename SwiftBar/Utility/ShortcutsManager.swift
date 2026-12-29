@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import os
 import ScriptingBridge
 
 public struct RunShortcutError: Swift.Error {
@@ -29,11 +30,12 @@ extension SBObject: Shortcut {}
 
 public class ShortcutsManager: ObservableObject {
     static let shared = ShortcutsManager()
-    var task: Process?
-    var shortcutsURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+    let shortcutsURL: URL
     var shellURL = URL(fileURLWithPath: "/bin/zsh")
     var prefs = PreferencesStore.shared
     var cancellable: AnyCancellable?
+    /// Listing can take seconds. Serial, so that the latest request also delivers last.
+    private let listQueue = DispatchQueue(label: "com.ameba.SwiftBar.ShortcutsManager.list", qos: .userInitiated)
 
     @Published public var shortcuts: [String] = []
     @Published public var folders: [String] = []
@@ -43,10 +45,11 @@ public class ShortcutsManager: ObservableObject {
         return NSURL.fileURL(withPathComponents: [directory, "shortcutInput"])!
     }()
 
-    public init() {
+    public init(shortcutsURL: URL = URL(fileURLWithPath: "/usr/bin/shortcuts")) {
+        self.shortcutsURL = shortcutsURL
         if #available(macOS 12, *) {
             getShortcutsFolders()
-            getShortcuts()
+            // Delivers the current folder right away, and every later selection.
             cancellable = prefs.$shortcutsFolder.receive(on: RunLoop.main).sink { [weak self] folder in
                 self?.getShortcuts(folder: folder)
             }
@@ -54,32 +57,33 @@ public class ShortcutsManager: ObservableObject {
     }
 
     public func getShortcuts(folder: String? = nil) {
-        task = Process()
-        task?.executableURL = shortcutsURL
-        task?.arguments = ["list", "-f", "\(folder ?? prefs.shortcutsFolder)"]
-
-        let pipe = Pipe()
-        task?.standardOutput = pipe
-        task?.launch()
-        task?.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: data, encoding: .utf8) ?? ""
-
-        shortcuts = output.components(separatedBy: .newlines).sorted()
+        list(["-f", folder ?? prefs.shortcutsFolder]) { [weak self] in self?.shortcuts = $0 }
     }
 
     public func getShortcutsFolders() {
-        task = Process()
-        task?.executableURL = shortcutsURL
-        task?.arguments = ["list", "--folders"]
+        list(["--folders"]) { [weak self] in self?.folders = $0 }
+    }
 
-        let pipe = Pipe()
-        task?.standardOutput = pipe
-        task?.launch()
-        task?.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: data, encoding: .utf8) ?? ""
-        folders = output.components(separatedBy: .newlines).sorted()
+    /// Runs `shortcuts list` in the background and hands the sorted lines over on the main queue.
+    private func list(_ arguments: [String], completion: @escaping ([String]) -> Void) {
+        listQueue.async { [shortcutsURL] in
+            let task = Process()
+            task.executableURL = shortcutsURL
+            task.arguments = ["list"] + arguments
+            let pipe = Pipe()
+            task.standardOutput = pipe
+            do {
+                try task.run()
+            } catch {
+                os_log("Failed to list shortcuts: %{public}@", log: Log.plugin, type: .error, error.localizedDescription)
+                return
+            }
+            // Read before waiting: a list larger than the pipe would block the task forever.
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            let lines = String(decoding: data, as: UTF8.self).components(separatedBy: .newlines).sorted()
+            DispatchQueue.main.async { completion(lines) }
+        }
     }
 
     public func runShortcut(shortcut: String, input: Any? = nil) throws -> String {

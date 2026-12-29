@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "Терминал";
 "PF_HIDE_SWIFTBAR_ICON" = "Скрыть иконку SwiftBar";
 "PF_STEALTH_MODE" = "Скрыть SwiftBar из строки меню";
+"PF_LINK_PERMISSIONS" = "Ссылки";
+"PF_RESET_LINK_PERMISSIONS" = "Сбросить разрешённые команды и значения";
 "PF_CHECK_FOR_UPDATE" = "Обновить";
 "PF_CHECK_FOR_UPDATES" = "Проверить обновления";
 "PR_INCLUDE_BETA_UPDATES" = "Включая бета версии";
@@ -90,6 +92,7 @@
 "PR_INSTALL_STATUS_INSTALLED" = "Установлен";
 "PR_INSTALL_STATUS_FAILED" = "Ошибка";
 "PR_INSTALL_STATUS_DOWNLOADING" = "Скачивается";
+"PR_LOAD_FAILED_MESSAGE" = "Не удалось загрузить репозиторий плагинов";
 
 
 //App strings
@@ -104,8 +107,42 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Открыть настройки строки меню";
 "APP_DISMISS" = "Закрыть";
 "APP_QUIT" = "Выход";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "Плагин остановлен: превышено время ожидания (<seconds> с).";
 "OK" = "ОК";
 "CANCEL" = "Отмена";
+"APP_IMPORT_FROM_LINK_TITLE" = "Установить этот плагин?";
+"APP_IMPORT_FROM_LINK_INFO" = "Ссылка просит SwiftBar установить указанный ниже плагин. Плагин может выполнить любую команду на вашем Mac. Продолжайте, только если доверяете источнику.";
+"APP_IMPORT_FROM_LINK_ACTION" = "Установить";
+"APP_LINK_COMMAND_TITLE" = "Выполнить эту команду?";
+"APP_LINK_COMMAND_INFO" = "Эта команда получена из ссылки, а не от установленного плагина. Выполняйте её, только если доверяете источнику ссылки.";
+"APP_LINK_COMMAND_RUN_ONCE" = "Выполнить один раз";
+"APP_LINK_COMMAND_ALWAYS_ALLOW" = "Всегда разрешать";
+"APP_LINK_PARAMETERS_TITLE" = "Передать эти значения плагину?";
+"APP_LINK_PARAMETERS_INFO" = "Ссылка запрашивает обновление указанного ниже плагина с этими значениями. Плагин может выполнить значение как команду. Разрешайте, только если доверяете источнику ссылки.";
+"APP_LINK_ALLOW_ONCE" = "Разрешить один раз";
+"APP_LINK_DETAILS_LENGTH" = "Символов в тексте: %d. Прокрутите, чтобы прочитать его полностью.";
+"APP_PLUGIN_FOLDER_MISSING_TITLE" = "Папка плагинов не найдена";
+"APP_PLUGIN_FOLDER_MISSING_INFO" = "Папка «%@» недоступна. Возможно, она находится на неподключённом диске. SwiftBar загрузит плагины, когда папка снова появится.";
+"APP_CHOOSE_ANOTHER_FOLDER" = "Выбрать другую…";
+"APP_RETRY" = "Повторить";
+"APP_CONTINUE" = "Продолжить";
+
+//Main menu strings
+"MM_EDIT" = "Правка";
+"MM_UNDO" = "Отменить";
+"MM_REDO" = "Повторить";
+"MM_CUT" = "Вырезать";
+"MM_COPY" = "Скопировать";
+"MM_PASTE" = "Вставить";
+"MM_SELECT_ALL" = "Выбрать все";
+"MM_WINDOW" = "Окно";
+"MM_MINIMIZE" = "Свернуть";
+"MM_ZOOM" = "Изменить масштаб";
+"MM_CLOSE" = "Закрыть";
+"MM_BRING_ALL_TO_FRONT" = "Все окна — на передний план";
+"MM_HIDE" = "Скрыть SwiftBar";
+"MM_HIDE_OTHERS" = "Скрыть остальные";
+"MM_SHOW_ALL" = "Показать все";
 
 // Plugin Repository Categories
 "CAT_AWS" = "AWS";

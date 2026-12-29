@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "Terminal";
 "PF_HIDE_SWIFTBAR_ICON" = "Hide SwiftBar Icon";
 "PF_STEALTH_MODE" = "Hide SwiftBar in the menu bar";
+"PF_LINK_PERMISSIONS" = "Links";
+"PF_RESET_LINK_PERMISSIONS" = "Reset Allowed Commands and Values";
 "PF_CHECK_FOR_UPDATE" = "Update";
 "PF_CHECK_FOR_UPDATES" = "Check for Updates";
 "PR_INCLUDE_BETA_UPDATES" = "Include Pre-Release Versions";
@@ -51,7 +53,7 @@
 "PF_SHORTCUTS_DELETE_BUTTON" = "Delete";
 "PF_SHORTCUTS_DELETE_CONFIRMATION" = "Are you sure you want to delete '<selectedPlugin>'?";
 "PF_SHORTCUTS_ADD_BUTTON" = "Add";
-"PF_SHORTCUTS_COLUMN_TOGGLE_HELP" = "Enable\Disable menu bar item";
+"PF_SHORTCUTS_COLUMN_TOGGLE_HELP" = "Enable/Disable menu bar item";
 "PF_SHORTCUTS_COLUMN_REFRESH_HELP" = "Refresh menu bar item";
 "PF_ADD_SHORTCUT_PLUGIN_HEADER" = "Add Shortcut Plugin";
 "PF_ADD_SHORTCUT_PLUGIN_NAME" = "Name";
@@ -90,6 +92,7 @@
 "PR_INSTALL_STATUS_INSTALLED" = "Installed";
 "PR_INSTALL_STATUS_FAILED" = "Failed";
 "PR_INSTALL_STATUS_DOWNLOADING" = "Downloading";
+"PR_LOAD_FAILED_MESSAGE" = "Could not load the plugin repository";
 
 
 //App strings
@@ -104,8 +107,42 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "Open Menu Bar Settings";
 "APP_DISMISS" = "Dismiss";
 "APP_QUIT" = "Quit SwiftBar";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "The plugin was stopped because it ran longer than its timeout of <seconds> seconds.";
 "OK" = "OK";
 "CANCEL" = "Cancel";
+"APP_IMPORT_FROM_LINK_TITLE" = "Install this plugin?";
+"APP_IMPORT_FROM_LINK_INFO" = "A link asked SwiftBar to install the plugin below. A plugin can run any command on your Mac. Continue only if you trust the source.";
+"APP_IMPORT_FROM_LINK_ACTION" = "Install";
+"APP_LINK_COMMAND_TITLE" = "Run this command?";
+"APP_LINK_COMMAND_INFO" = "This command came from a link, not from an installed plugin. Run it only if you trust where the link came from.";
+"APP_LINK_COMMAND_RUN_ONCE" = "Run Once";
+"APP_LINK_COMMAND_ALWAYS_ALLOW" = "Always Allow";
+"APP_LINK_PARAMETERS_TITLE" = "Pass these values to the plugin?";
+"APP_LINK_PARAMETERS_INFO" = "A link wants to refresh the plugin below with these values. A plugin may run a value as a command. Allow this only if you trust where the link came from.";
+"APP_LINK_ALLOW_ONCE" = "Allow Once";
+"APP_LINK_DETAILS_LENGTH" = "The text is %d characters long. Scroll to read all of it.";
+"APP_PLUGIN_FOLDER_MISSING_TITLE" = "Plugin folder not found";
+"APP_PLUGIN_FOLDER_MISSING_INFO" = "“%@” is not available. It may be on a disk that is not connected. SwiftBar loads the plugins when the folder is back.";
+"APP_CHOOSE_ANOTHER_FOLDER" = "Choose Another…";
+"APP_RETRY" = "Retry";
+"APP_CONTINUE" = "Continue";
+
+//Main menu strings
+"MM_EDIT" = "Edit";
+"MM_UNDO" = "Undo";
+"MM_REDO" = "Redo";
+"MM_CUT" = "Cut";
+"MM_COPY" = "Copy";
+"MM_PASTE" = "Paste";
+"MM_SELECT_ALL" = "Select All";
+"MM_WINDOW" = "Window";
+"MM_MINIMIZE" = "Minimize";
+"MM_ZOOM" = "Zoom";
+"MM_CLOSE" = "Close";
+"MM_BRING_ALL_TO_FRONT" = "Bring All to Front";
+"MM_HIDE" = "Hide SwiftBar";
+"MM_HIDE_OTHERS" = "Hide Others";
+"MM_SHOW_ALL" = "Show All";
 
 // Plugin Repository Categories
 "CAT_AWS" = "AWS";

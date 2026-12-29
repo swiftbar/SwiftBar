@@ -112,6 +112,12 @@ func shouldImportOpenedPluginFile(at url: URL, makePluginExecutable: Bool, fileM
     return shouldLoadPluginFile(at: url, makePluginExecutable: makePluginExecutable, fileManager: fileManager)
 }
 
+enum MissingPluginFolderChoice {
+    case retry
+    case chooseAnother
+    case continueWithoutPlugins
+}
+
 class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate, NSWindowDelegate {
     var repositoryWindowController: NSWindowController? {
         didSet {
@@ -151,6 +157,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
         var softwareUpdater: SPUUpdater!
     #endif
 
+    /// Asks before a plugin is installed from a link.
+    var confirmPluginImport: (URL, String) -> Bool = LinkConsentAlert.askToImport(source:fileName:)
+
     /// True when SwiftBar is hosting an XCTest / Swift Testing bundle.
     /// Set by the test runner via the `XCTestConfigurationFilePath` env var.
     static var isRunningTests: Bool {
@@ -170,6 +179,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
             finishLaunchingOpenEvents()
             return
         }
+
+        // Set before launching finishes, or macOS drops the click on a
+        // notification that started SwiftBar.
+        UNUserNotificationCenter.current().delegate = self
+
+        let mainMenu = AppMenu(title: "")
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = mainMenu.windowMenu
 
         preferencesWindowController.window?.delegate = self
         setupToolbar()
@@ -197,16 +214,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
         #endif
 
         setDefaultShelf()
-        // Check if plugin folder exists
-        var isDir: ObjCBool = false
-        if let pluginDirectoryPath = prefs.pluginDirectoryResolvedPath,
-           !FileManager.default.fileExists(atPath: pluginDirectoryPath, isDirectory: &isDir) || !isDir.boolValue
-        {
-            prefs.pluginDirectoryPath = nil
-        }
+        resolveMissingPluginFolder()
 
         pluginManager.loadPlugins()
-        pluginManager.persistLatestSystemReport(reason: "application-did-finish-launching")
+        pluginManager.scheduleSystemReport(reason: "application-did-finish-launching")
 
         while PreferencesStore.shared.pluginDirectoryPath == nil {
             let alert = NSAlert()
@@ -226,6 +237,41 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
 
         observeWorkspaceSleepAndWake()
         finishLaunchingOpenEvents()
+    }
+
+    /// Lets the user decide while the configured plugin folder is missing. The
+    /// setting is kept: the folder may be on a disk that is not connected yet.
+    func resolveMissingPluginFolder(ask: (String) -> MissingPluginFolderChoice = AppDelegate.askAboutMissingPluginFolder(path:),
+                                    chooseFolder: () -> Void = { AppShared.changePluginFolder() })
+    {
+        while let path = pluginManager.pluginDirectoryURL?.path, !pluginManager.isPluginDirectoryAvailable {
+            switch ask(path) {
+            case .retry:
+                continue
+            case .chooseAnother:
+                chooseFolder()
+            case .continueWithoutPlugins:
+                return
+            }
+        }
+    }
+
+    private static func askAboutMissingPluginFolder(path: String) -> MissingPluginFolderChoice {
+        let alert = NSAlert()
+        alert.messageText = Localizable.App.PluginFolderMissingTitle.localized
+        alert.informativeText = String(format: Localizable.App.PluginFolderMissingInfo.localized, path)
+        alert.addButton(withTitle: Localizable.App.RetryButton.localized)
+        alert.addButton(withTitle: Localizable.App.ChooseAnotherFolder.localized)
+        alert.addButton(withTitle: Localizable.App.ContinueButton.localized)
+
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return .retry
+        case .alertSecondButtonReturn:
+            return .chooseAnother
+        default:
+            return .continueWithoutPlugins
+        }
     }
 
     @discardableResult
@@ -386,16 +432,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
             case "refreshallplugins":
                 pluginManager.refreshAllPlugins(reason: .RefreshAllURLScheme)
             case "refreshplugin":
-                if let plugin = getPluginFromURL(url: url) {
-                    pluginManager.menuBarItems[plugin.id]?.dimOnManualRefresh()
-                    if let params = url.queryParameters {
-                        plugin.refreshEnv = params.filter { $0.key != "name" }
-                    }
-                    plugin.refresh(reason: .URLScheme)
-                    continue
-                }
-                if let indexStr = url.queryParameters?["index"], let index = Int(indexStr) {
-                    pluginManager.refreshPlugin(with: index, reason: .URLScheme)
+                let indexedPlugin = url.queryParameters?["index"].flatMap { Int($0) }.flatMap { pluginManager.getPlugin(atMenuBarIndex: $0) }
+                if let plugin = getPluginFromURL(url: url) ?? indexedPlugin {
+                    refreshFromLink(plugin, queryParameters: url.queryParameters ?? [:])
                     continue
                 }
             case "disableplugin":
@@ -411,25 +450,30 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
                     pluginManager.togglePlugin(plugin: plugin)
                 }
             case "addplugin":
-                if let src = url.queryParameters?["src"], let url = URL(string: src) {
-                    pluginManager.importPlugin(from: url)
+                guard let source = pluginSourceFromLink(url) else {
+                    os_log("Rejected addplugin link, src must be an https URL of a file \n %{public}@", log: Log.plugin, type: .error, url.absoluteString)
+                    continue
+                }
+                LinkConsentQueue.shared.perform(key: ["addplugin", source.url.absoluteString]) { [self] in
+                    if confirmPluginImport(source.url, source.fileName) {
+                        pluginManager.importPlugin(from: source.url)
+                    }
                 }
             case "setephemeralplugin":
                 if let name = url.queryParameters?["name"],
                    case let pluginContent = url.queryParameters?["content"] ?? "",
                    let exitAfter = Double(url.queryParameters?["exitafter"] ?? "0")
                 {
-                    pluginManager.setEphemeralPlugin(pluginId: name, content: pluginContent, exitAfter: exitAfter)
+                    pluginManager.setEphemeralPlugin(pluginId: name, content: pluginContent, exitAfter: exitAfter, isFromLink: true)
                 }
             case "notify":
                 guard let plugin = getPluginFromURL(url: url) else { continue }
-                let paramsString = url.queryParameters?.map { "\($0.key)=\($0.value.escaped())" }.joined(separator: " ") ?? ""
                 pluginManager.showNotification(plugin: plugin,
-                                               title: url.queryParameters?["title"]?.replacingOccurrences(of: "+", with: " "),
-                                               subtitle: url.queryParameters?["subtitle"]?.replacingOccurrences(of: "+", with: " "),
-                                               body: url.queryParameters?["body"]?.replacingOccurrences(of: "+", with: " "),
+                                               title: url.plusDecodedQueryParameter("title"),
+                                               subtitle: url.plusDecodedQueryParameter("subtitle"),
+                                               body: url.plusDecodedQueryParameter("body"),
                                                href: url.queryParameters?["href"],
-                                               commandParams: MenuLineParameters(line: "|\(paramsString)").json,
+                                               commandParams: notificationCommandParameters(from: url.queryParameters ?? [:])?.json,
                                                silent: url.queryParameters?["silent"] == "true")
             case "copysystemreport":
                 pluginManager.copyLatestSystemReportToPasteboard()
@@ -438,6 +482,32 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
             default:
                 os_log("Unsupported URL scheme \n %{public}@", log: Log.plugin, type: .error, url.absoluteString)
             }
+        }
+    }
+
+    /// Asks before passing values the plugin does not list. Without consent the
+    /// plugin still refreshes, but without those values.
+    private func refreshFromLink(_ plugin: Plugin, queryParameters: [String: String]) {
+        guard plugin.enabled else {
+            os_log("Skipping refresh from a link for disabled plugin\n%{public}@", log: Log.plugin, plugin.description)
+            return
+        }
+        let parameters = RefreshLinkEnvironment.parameters(from: queryParameters, for: plugin)
+        let request = LinkParameterRequest(pluginID: plugin.id, pluginName: plugin.name, parameters: parameters.needingConsent)
+        let refresh = { [weak self] (approvedParameters: [String: String]) in
+            // The plugin may have been reloaded or disabled while the user decided.
+            guard let self, let plugin = pluginManager.plugins.first(where: { $0.id == request.pluginID }), plugin.enabled else { return }
+            pluginManager.menuBarItems[plugin.id]?.dimOnManualRefresh()
+            plugin.refreshEnv = parameters.accepted.merging(approvedParameters) { current, _ in current }
+            plugin.refresh(reason: .URLScheme)
+        }
+        guard !LinkParameterApproval.shared.isRemembered(request) else {
+            refresh(request.parameters)
+            return
+        }
+        let acceptedParameters = LinkParameterRequest(pluginID: plugin.id, pluginName: plugin.name, parameters: parameters.accepted)
+        LinkConsentQueue.shared.perform(key: ["refreshplugin", request, acceptedParameters]) {
+            refresh(LinkParameterApproval.shared.isAllowed(request) ? request.parameters : [:])
         }
     }
 
@@ -453,11 +523,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
             lastHandledEventDate = Date()
 
             guard let pluginID = payload[SystemNotificationName.pluginID] as? String,
-                  let plugin = pluginManager?.plugins.first(where: { $0.id == pluginID }),
+                  // Notifications of older versions hold the file name of a streamable plugin.
+                  let plugin = pluginManager?.plugins.first(where: { $0.id == pluginID }) ?? pluginManager?.getPluginByNameOrID(identifier: pluginID),
                   plugin.enabled else { return }
 
             if let urlString = payload[SystemNotificationName.url] as? String,
-               let url = URL(string: urlString)
+               // Only swiftbar://notify links put URLs into notifications.
+               let url = linkTargetURL(urlString)
             {
                 NSWorkspace.shared.open(url)
             }
@@ -466,21 +538,39 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
                let json = commandString.data(using: .utf8), let params = MenuLineParameters(json: json),
                let bash = params.bash
             {
-                AppShared.runInTerminal(script: bash, args: params.bashParams, runInBackground: !params.terminal,
-                                        env: plugin.env, runInBash: plugin.metadata?.shouldRunInBash ?? true)
-                {
-                    if params.refresh {
-                        // The runInTerminal completion arrives on a background
-                        // queue; refresh is serialized on main.
-                        DispatchQueue.main.async { [weak self, weak plugin] in
-                            guard let self, let plugin, plugin.enabled,
-                                  self.pluginManager?.plugins.contains(where: { $0 === plugin }) == true else { return }
-                            plugin.refresh(reason: .NotificationAction)
-                        }
+                // Only swiftbar://notify links put commands into notifications.
+                let command = LinkCommand(kind: .bash, command: bash, arguments: params.bashParams)
+                if LinkCommandApproval.shared.isRemembered(command) {
+                    runNotificationCommand(command, params: params, plugin: plugin)
+                    return
+                }
+                // The alert has to open outside of this block, see LinkConsentQueue.
+                RunLoop.main.perform(inModes: [.common]) {
+                    LinkConsentQueue.shared.perform(key: ["notify", plugin.id, command]) { [self] in
+                        guard LinkCommandApproval.shared.isAllowed(command),
+                              // The plugin may have been reloaded or disabled while the user decided.
+                              let plugin = pluginManager?.plugins.first(where: { $0.id == plugin.id }), plugin.enabled else { return }
+                        runNotificationCommand(command, params: params, plugin: plugin)
                     }
                 }
             }
+        }
+    }
 
+    private func runNotificationCommand(_ command: LinkCommand, params: MenuLineParameters, plugin: Plugin) {
+        AppShared.runInTerminal(script: command.command, args: command.arguments, runInBackground: !params.terminal,
+                                env: plugin.env, runInBash: plugin.metadata?.shouldRunInBash ?? true,
+                                literalArguments: true)
+        {
+            if params.refresh {
+                // The runInTerminal completion arrives on a background
+                // queue; refresh is serialized on main.
+                DispatchQueue.main.async { [weak self, weak plugin] in
+                    guard let self, let plugin, plugin.enabled,
+                          self.pluginManager?.plugins.contains(where: { $0 === plugin }) == true else { return }
+                    plugin.refresh(reason: .NotificationAction)
+                }
+            }
         }
     }
 

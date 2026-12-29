@@ -20,8 +20,21 @@ enum ShellOptions: String, CaseIterable {
         case .Zsh:
             "/bin/zsh"
         case .Default:
-            "/bin/zsh"
+            ShellOptions.defaultPath(loginShell: sharedEnv.userLoginShell)
         }
+    }
+
+    /// The login shell when it is bash or zsh, and zsh otherwise: commands of
+    /// plugins are written for these shells and break in others, such as fish.
+    static func defaultPath(loginShell: String, fileManager: FileManager = .default) -> String {
+        let supportedShells = ["bash", "zsh"]
+        guard loginShell.hasPrefix("/"),
+              supportedShells.contains((loginShell as NSString).lastPathComponent),
+              fileManager.isExecutableFile(atPath: loginShell)
+        else {
+            return "/bin/zsh"
+        }
+        return loginShell
     }
 }
 
@@ -47,6 +60,8 @@ class PreferencesStore: ObservableObject {
         case ShortcutPlugins
         case PluginRepositoryURL
         case PluginSourceCodeURL
+        case AllowedLinkCommands
+        case AllowedLinkParameters
     }
 
     let disabledPluginsPublisher = PassthroughSubject<Any, Never>()
@@ -95,7 +110,7 @@ class PreferencesStore: ObservableObject {
     @Published var swiftBarIconIsHidden: Bool {
         didSet {
             PreferencesStore.setValue(value: swiftBarIconIsHidden, key: .HideSwiftBarIcon)
-            delegate.pluginManager.rebuildAllMenus()
+            delegate.pluginManager.updateSwiftBarIcons()
         }
     }
 
@@ -150,7 +165,40 @@ class PreferencesStore: ObservableObject {
     @Published var stealthMode: Bool {
         didSet {
             PreferencesStore.setValue(value: stealthMode, key: .StealthMode)
+            delegate.pluginManager?.updateDefaultBarItemVisibility()
         }
+    }
+
+    /// Commands from swiftbar:// links the user chose to always allow.
+    var allowedLinkCommands: [LinkCommand] {
+        get {
+            guard let data = PreferencesStore.getValue(key: .AllowedLinkCommands) as? Data else { return [] }
+            return (try? PropertyListDecoder().decode([LinkCommand].self, from: data)) ?? []
+        }
+        set {
+            objectWillChange.send()
+            PreferencesStore.setValue(value: newValue.isEmpty ? nil : try? PropertyListEncoder().encode(newValue), key: .AllowedLinkCommands)
+        }
+    }
+
+    /// Exact values of link parameters the user chose to always allow, by plugin ID and name.
+    var allowedLinkParameters: [PluginID: [String: [String]]] {
+        get {
+            PreferencesStore.getValue(key: .AllowedLinkParameters) as? [PluginID: [String: [String]]] ?? [:]
+        }
+        set {
+            objectWillChange.send()
+            PreferencesStore.setValue(value: newValue.isEmpty ? nil : newValue, key: .AllowedLinkParameters)
+        }
+    }
+
+    var hasLinkPermissions: Bool {
+        !allowedLinkCommands.isEmpty || !allowedLinkParameters.isEmpty
+    }
+
+    func resetLinkPermissions() {
+        allowedLinkCommands = []
+        allowedLinkParameters = [:]
     }
 
     var debugLoggingEnabled: Bool {

@@ -5,10 +5,10 @@ public class SetEphemeralPluginIntentHandler: NSObject, SetEphemeralPluginIntent
     @MainActor
     public func handle(intent: SetEphemeralPluginIntent) async -> SetEphemeralPluginIntentResponse {
         guard let id = intent.name, let content = intent.content, let exitAfter = intent.exitAfter else {
-            return SetEphemeralPluginIntentResponse()
+            return SetEphemeralPluginIntentResponse(code: .failure, userActivity: nil)
         }
         delegate.pluginManager.setEphemeralPlugin(pluginId: id, content: content, exitAfter: Double(truncating: exitAfter))
-        return SetEphemeralPluginIntentResponse()
+        return SetEphemeralPluginIntentResponse(code: .success, userActivity: nil)
     }
 
     public func resolveName(for intent: SetEphemeralPluginIntent) async -> INStringResolutionResult {

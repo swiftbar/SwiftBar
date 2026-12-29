@@ -137,6 +137,372 @@ func kittyExecutableURL(workspace: NSWorkspace = .shared) -> URL? {
     return nil
 }
 
+/// A command that reached SwiftBar through a swiftbar:// link.
+struct LinkCommand: Codable, Hashable {
+    enum Kind: String, Codable {
+        case bash
+        case stdin
+    }
+
+    let kind: Kind
+    let command: String
+    let arguments: [String]
+
+    /// Compares bytes, because String equality treats some other characters as `;` or a backtick.
+    static func == (lhs: LinkCommand, rhs: LinkCommand) -> Bool {
+        lhs.kind == rhs.kind && lhs.command.utf8.elementsEqual(rhs.command.utf8) &&
+            lhs.arguments.elementsEqual(rhs.arguments) { $0.utf8.elementsEqual($1.utf8) }
+    }
+
+    /// The exact command, one argument per line. Nothing in it can pass as
+    /// another argument, change the text direction or stay invisible.
+    var displayText: String {
+        ([command.showingInvisibleCharacters] + arguments.enumerated().map { index, argument in
+            "[\(index + 1)] \(argument.showingInvisibleCharacters)"
+        }).joined(separator: "\n")
+    }
+}
+
+extension String {
+    /// Line breaks and characters that are invisible, blank or change the text
+    /// direction as `\u{…}`. A backslash is doubled, so an escape cannot be faked.
+    var showingInvisibleCharacters: String {
+        var previous: Unicode.Scalar?
+        return unicodeScalars.map { scalar in
+            defer { previous = scalar }
+            // U+FE0F turns a text symbol such as a heart into an emoji, which is visible.
+            if scalar == "\u{FE0F}", let previous, !previous.isASCII, previous.properties.isEmoji, !previous.properties.isEmojiPresentation {
+                return String(scalar)
+            }
+            // U+2800 and U+1D159 are symbols without a visible shape.
+            if scalar.properties.isDefaultIgnorableCodePoint || scalar == "\u{2800}" || scalar == "\u{1D159}" {
+                return "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
+            }
+            switch scalar.properties.generalCategory {
+            case _ where scalar == "\\":
+                return "\\\\"
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned:
+                return "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
+            case .spaceSeparator where scalar != " ":
+                return "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
+            default:
+                return String(scalar)
+            }
+        }.joined()
+    }
+}
+
+/// Decides whether a command from a link may run. `prompt` asks the user.
+final class LinkCommandApproval {
+    enum Decision {
+        case cancel
+        case runOnce
+        case alwaysAllow
+    }
+
+    static let shared = LinkCommandApproval()
+    private let prefs: PreferencesStore
+    var prompt: (LinkCommand) -> Decision
+
+    init(prefs: PreferencesStore = .shared, prompt: @escaping (LinkCommand) -> Decision = LinkConsentAlert.askToRun) {
+        self.prefs = prefs
+        self.prompt = prompt
+    }
+
+    /// Whether there is nothing to ask about.
+    func isRemembered(_ command: LinkCommand) -> Bool {
+        prefs.allowedLinkCommands.contains(command)
+    }
+
+    func isAllowed(_ command: LinkCommand) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard !isRemembered(command) else { return true }
+
+        switch prompt(command) {
+        case .cancel:
+            os_log("User declined a command from a link", log: Log.plugin, type: .info)
+            return false
+        case .runOnce:
+            return true
+        case .alwaysAllow:
+            prefs.allowedLinkCommands.append(command)
+            return true
+        }
+    }
+}
+
+/// Values of a `swiftbar://refreshplugin` link the plugin uses but does not list.
+struct LinkParameterRequest: Hashable {
+    let pluginID: PluginID
+    let pluginName: String
+    let parameters: [String: String]
+
+    /// Compares bytes like `LinkCommand`, so a lookalike is not taken for the same request.
+    static func == (lhs: LinkParameterRequest, rhs: LinkParameterRequest) -> Bool {
+        lhs.pluginID.utf8.elementsEqual(rhs.pluginID.utf8) && lhs.pluginName.utf8.elementsEqual(rhs.pluginName.utf8) &&
+            lhs.parameters.count == rhs.parameters.count &&
+            lhs.parameters.allSatisfy { name, value in rhs.parameters[name]?.utf8.elementsEqual(value.utf8) == true }
+    }
+
+    /// Different plugins can have the same name.
+    var pluginDescription: String {
+        (pluginName == pluginID ? pluginName : "\(pluginName) (\(pluginID))").showingInvisibleCharacters
+    }
+
+    /// The plugin, followed by one value per line.
+    var displayText: String {
+        ([pluginDescription, ""] + parameters.sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value.showingInvisibleCharacters)" })
+            .joined(separator: "\n")
+    }
+}
+
+/// Decides whether values from a link may reach a plugin. Always Allow is
+/// remembered for the plugin and the exact values: a harmless value says nothing
+/// about the next one for the same name.
+final class LinkParameterApproval {
+    static let shared = LinkParameterApproval()
+    private let prefs: PreferencesStore
+    var prompt: (LinkParameterRequest) -> LinkCommandApproval.Decision
+
+    init(prefs: PreferencesStore = .shared, prompt: @escaping (LinkParameterRequest) -> LinkCommandApproval.Decision = LinkConsentAlert.askToPass) {
+        self.prefs = prefs
+        self.prompt = prompt
+    }
+
+    /// Whether there is nothing to ask about.
+    func isRemembered(_ request: LinkParameterRequest) -> Bool {
+        let allowedValues = prefs.allowedLinkParameters[request.pluginID] ?? [:]
+        return request.parameters.allSatisfy { name, value in
+            // String equality treats some other characters as `;` or a backtick, so compare bytes.
+            allowedValues[name]?.contains { $0.utf8.elementsEqual(value.utf8) } == true
+        }
+    }
+
+    func isAllowed(_ request: LinkParameterRequest) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard !isRemembered(request) else { return true }
+
+        switch prompt(request) {
+        case .cancel:
+            os_log("User declined values from a link", log: Log.plugin, type: .info)
+            return false
+        case .runOnce:
+            return true
+        case .alwaysAllow:
+            var allowedValues = prefs.allowedLinkParameters[request.pluginID] ?? [:]
+            for (name, value) in request.parameters {
+                allowedValues[name, default: []].removeAll { $0.utf8.elementsEqual(value.utf8) }
+                allowedValues[name, default: []].append(value)
+            }
+            prefs.allowedLinkParameters[request.pluginID] = allowedValues
+            return true
+        }
+    }
+}
+
+/// Owns the consent alerts: at most one request from a link is handled at a time.
+/// More links can arrive while an alert is open: they wait, and repeated ones are
+/// dropped. Do not call this from a block on the main dispatch queue: the queue
+/// would stand still, and with it every plugin, until the user answers.
+final class LinkConsentQueue {
+    static let shared = LinkConsentQueue()
+    static let limit = 10
+
+    private var current: AnyHashable?
+    private var waiting: [(key: AnyHashable, action: () -> Void)] = []
+
+    /// Runs `action` at once, or after the requests before it.
+    func perform(key: [AnyHashable], _ action: @escaping () -> Void) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let key = AnyHashable(key)
+        guard key != current, !waiting.contains(where: { $0.key == key }), waiting.count < Self.limit else {
+            os_log("Dropped a link: the same request or too many others are waiting", log: Log.plugin, type: .info)
+            return
+        }
+        waiting.append((key, action))
+        runWaiting()
+    }
+
+    /// Asks at once, for callers that need the answer. They cannot wait for
+    /// another alert, so the answer is no while one is open.
+    func decide(key: [AnyHashable], _ decision: () -> Bool) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard current == nil else {
+            os_log("Declined a request from link content, another one is open", log: Log.plugin, type: .info)
+            return false
+        }
+        current = AnyHashable(key)
+        defer {
+            current = nil
+            // The caller acts on the answer before the next alert opens.
+            if !waiting.isEmpty {
+                RunLoop.main.perform(inModes: [.common]) { [self] in runWaiting() }
+            }
+        }
+        return decision()
+    }
+
+    private func runWaiting() {
+        while current == nil, !waiting.isEmpty {
+            let next = waiting.removeFirst()
+            current = next.key
+            next.action()
+            current = nil
+        }
+    }
+}
+
+/// Details of a consent alert in a scrolling text area, so that long text cannot
+/// push the buttons off the screen. Says how long the text is when it does not fit.
+final class LinkConsentDetailsView: NSView {
+    private static let width: CGFloat = 420
+    static let maximumTextHeight: CGFloat = 260
+    private static let minimumTextHeight: CGFloat = 60
+
+    let scrollView = NSTextView.scrollableTextView()
+    private(set) var lengthLabel: NSTextField?
+    /// Return is the key equivalent of the cancel button, so Escape is handled here.
+    weak var cancelButton: NSButton?
+
+    init(details: String) {
+        super.init(frame: .zero)
+        scrollView.borderType = .bezelBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = false
+        scrollView.scrollerStyle = .legacy
+        scrollView.frame = NSRect(x: 0, y: 0, width: Self.width, height: Self.maximumTextHeight)
+
+        var textHeight = Self.maximumTextHeight
+        if let textView = scrollView.documentView as? NSTextView {
+            textView.isEditable = false
+            textView.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            textView.string = details
+            scrollView.tile()
+            if let layoutManager = textView.layoutManager, let textContainer = textView.textContainer {
+                layoutManager.ensureLayout(for: textContainer)
+                textHeight = layoutManager.usedRect(for: textContainer).height + 2 * textView.textContainerInset.height + 4
+            }
+        }
+
+        let height = min(max(textHeight.rounded(.up), Self.minimumTextHeight), Self.maximumTextHeight)
+        var labelHeight: CGFloat = 0
+        if textHeight > Self.maximumTextHeight {
+            let label = NSTextField(wrappingLabelWithString: String(format: Localizable.App.LinkDetailsLength.localized, details.count))
+            label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            label.isSelectable = false
+            label.preferredMaxLayoutWidth = Self.width
+            labelHeight = label.intrinsicContentSize.height
+            label.frame = NSRect(x: 0, y: 0, width: Self.width, height: labelHeight)
+            labelHeight += 6
+            addSubview(label)
+            lengthLabel = label
+        }
+        scrollView.frame = NSRect(x: 0, y: labelHeight, width: Self.width, height: height)
+        addSubview(scrollView)
+        setFrameSize(NSSize(width: Self.width, height: height + labelHeight))
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1B}", let cancelButton else {
+            return super.performKeyEquivalent(with: event)
+        }
+        cancelButton.performClick(nil)
+        return true
+    }
+
+    /// Escape arrives here when the text has the keyboard focus.
+    override func cancelOperation(_: Any?) {
+        cancelButton?.performClick(nil)
+    }
+}
+
+/// Gives the first button the initial keyboard focus. AppKit picks the last one,
+/// so with keyboard navigation the space bar would approve the request.
+private final class FirstButtonFocusAlert: NSAlert {
+    override func layout() {
+        super.layout()
+        window.initialFirstResponder = buttons.first
+    }
+}
+
+/// Alerts for requests that come from links. Cancel is the default button. Text
+/// from a link or a plugin belongs in the details: only they are bounded.
+enum LinkConsentAlert {
+    static func makeAlert(title: String, message: String, details: String, actions: [String]) -> NSAlert {
+        let alert = FirstButtonFocusAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        let cancelButton = alert.addButton(withTitle: Localizable.App.CancelButton.localized)
+        cancelButton.keyEquivalent = "\r"
+        for action in actions {
+            alert.addButton(withTitle: action).keyEquivalent = ""
+        }
+        let detailsView = LinkConsentDetailsView(details: details)
+        detailsView.cancelButton = cancelButton
+        alert.accessoryView = detailsView
+        return alert
+    }
+
+    static func makeParameterAlert(for request: LinkParameterRequest) -> NSAlert {
+        makeAlert(title: Localizable.App.LinkParametersTitle.localized,
+                  message: Localizable.App.LinkParametersInfo.localized,
+                  details: request.displayText,
+                  actions: [Localizable.App.LinkAllowOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
+    }
+
+    static func makeRunAlert(for command: LinkCommand) -> NSAlert {
+        makeAlert(title: Localizable.App.LinkCommandTitle.localized,
+                  message: Localizable.App.LinkCommandInfo.localized,
+                  details: command.displayText,
+                  actions: [Localizable.App.LinkCommandRunOnce.localized, Localizable.App.LinkCommandAlwaysAllow.localized])
+    }
+
+    static func makeImportAlert(source: URL, fileName: String) -> NSAlert {
+        makeAlert(title: Localizable.App.ImportFromLinkTitle.localized,
+                  message: Localizable.App.ImportFromLinkInfo.localized,
+                  // The URL comes first: the file name is up to the link and can look like another source.
+                  details: "\(source.absoluteString.showingInvisibleCharacters)\n\n\(fileName.showingInvisibleCharacters)",
+                  actions: [Localizable.App.ImportFromLinkAction.localized])
+    }
+
+    static func askToRun(_ command: LinkCommand) -> LinkCommandApproval.Decision {
+        decision(for: run(makeRunAlert(for: command)))
+    }
+
+    static func askToPass(_ request: LinkParameterRequest) -> LinkCommandApproval.Decision {
+        decision(for: run(makeParameterAlert(for: request)))
+    }
+
+    private static func decision(for response: NSApplication.ModalResponse) -> LinkCommandApproval.Decision {
+        switch response {
+        case .alertSecondButtonReturn:
+            return .runOnce
+        case .alertThirdButtonReturn:
+            return .alwaysAllow
+        default:
+            return .cancel
+        }
+    }
+
+    static func askToImport(source: URL, fileName: String) -> Bool {
+        run(makeImportAlert(source: source, fileName: fileName)) == .alertSecondButtonReturn
+    }
+
+    /// Declines in tests, where nobody can answer.
+    private static func run(_ alert: @autoclosure () -> NSAlert) -> NSApplication.ModalResponse {
+        guard !AppDelegate.isRunningTests else { return .cancel }
+        NSApp.activate(ignoringOtherApps: true)
+        return alert().runModal()
+    }
+}
+
 class AppShared: NSObject {
     public static func openPluginFolder(path: String? = nil) {
         let pluginDirectoryPath = PreferencesStore.shared.pluginDirectoryResolvedPath
@@ -187,9 +553,8 @@ class AppShared: NSObject {
         }
 
         PreferencesStore.shared.pluginDirectoryPath = url.path
-        delegate.pluginManager.terminateAllPlugins()
-        delegate.pluginManager.loadPlugins()
-        delegate.pluginManager.persistLatestSystemReport(reason: "plugin-folder-changed")
+        delegate.pluginManager.pluginFolderChosen()
+        delegate.pluginManager.scheduleSystemReport(reason: "plugin-folder-changed")
     }
 
     public static func getPlugins() {
@@ -211,6 +576,7 @@ class AppShared: NSObject {
 
         defer {
             NSApp.setActivationPolicy(.regular)
+            PluginRepository.shared.refreshIfNeeded()
             delegate.repositoryWindowController?.showWindow(self)
             delegate.repositoryWindowController?.window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -266,23 +632,23 @@ class AppShared: NSObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    public static func runInTerminal(script: String, args: [String] = [], runInBackground: Bool = false, env: [String: String] = [:], runInBash: Bool, completionHandler: (() -> Void)? = nil) {
+    /// - Parameter literalArguments: See `buildTerminalCommand`.
+    public static func runInTerminal(script: String, args: [String] = [], runInBackground: Bool = false, env: [String: String] = [:], runInBash: Bool, literalArguments: Bool = false, completionHandler: (() -> Void)? = nil) {
         if runInBackground {
             DispatchQueue.global(qos: .userInitiated).async {
                 os_log("Executing script in background... \n%{public}@", log: Log.plugin, script)
                 do {
-                    try runScript(to: script, args: args, env: env, runInBash: runInBash)
-
-                    completionHandler?()
+                    try runScript(to: script, args: args, env: env, runInBash: runInBash, literalArguments: literalArguments)
                 } catch {
-                    guard let error = error as? ShellOutError else { return }
-                    os_log("Failed to execute script in background\n%{public}@", log: Log.plugin, type: .error, error.message)
+                    os_log("Failed to execute script in background\n%{public}@", log: Log.plugin, type: .error, (error as? ShellOutError)?.message ?? error.localizedDescription)
                 }
+                // A failed command has completed as well, so refresh=true still applies.
+                completionHandler?()
             }
             return
         }
 
-        let runInTerminalScript = buildTerminalCommand(script: script, args: args, env: env)
+        let runInTerminalScript = buildTerminalCommand(script: script, args: args, env: env, literalArguments: literalArguments)
         if PreferencesStore.shared.terminal == .Kitty {
             runInKitty(command: runInTerminalScript, completionHandler: completionHandler)
             return

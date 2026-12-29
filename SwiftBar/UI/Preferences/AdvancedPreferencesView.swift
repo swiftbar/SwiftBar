@@ -32,6 +32,15 @@ struct AdvancedPreferencesView: View {
                     Text(Localizable.Preferences.StealthMode.localized)
                 }
             }
+
+            SettingsPaneSection {
+                SettingsPaneRow(title: Localizable.Preferences.LinkPermissions.localized) {
+                    Button(Localizable.Preferences.ResetLinkPermissions.localized) {
+                        preferences.resetLinkPermissions()
+                    }
+                    .disabled(!preferences.hasLinkPermissions)
+                }
+            }
         }
         .padding(18)
         .frame(width: 500, alignment: .topLeading)

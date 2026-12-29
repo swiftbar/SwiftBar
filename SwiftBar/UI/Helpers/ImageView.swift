@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ImageView: View {
-    @ObservedObject var imageLoader: ImageLoader
+    @StateObject private var imageLoader: ImageLoader
     var image: NSImage? {
         guard let data = imageLoader.imageData else { return nil }
         return NSImage(data: data)
@@ -16,7 +16,8 @@ struct ImageView: View {
         self.width = width
         self.height = height
         self.fallbackView = fallbackView
-        imageLoader = ImageLoader(url: url)
+        // Evaluated once per view identity, so a redraw does not load again.
+        _imageLoader = StateObject(wrappedValue: ImageLoader(url: url))
     }
 
     var body: some View {

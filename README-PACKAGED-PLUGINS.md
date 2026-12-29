@@ -86,11 +86,14 @@ In packaged plugins, SwiftBar provides these additional environment variables:
 
 | Variable | Description |
 |----------|-------------|
+| `SWIFTBAR_PLUGIN_PACKAGE_PATH` | Same as `PACKAGE_DIR` |
 | `PACKAGE_DIR` | Full path to the package directory |
 | `PACKAGE_LIB_DIR` | Full path to the `lib` directory inside the package |
 | `PACKAGE_BIN_DIR` | Full path to the `bin` directory inside the package |
 | `PACKAGE_ASSETS_DIR` | Full path to the `assets` directory inside the package |
 | `PACKAGE_RESOURCES_DIR` | Full path to the `resources` directory inside the package |
+
+The variables are also available to commands launched from the plugin's menu. SwiftBar sets them whether or not the directories exist.
 
 Use these variables to reference files within your package, ensuring your plugin works regardless of where it's installed.
 

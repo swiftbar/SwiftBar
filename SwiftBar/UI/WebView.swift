@@ -7,7 +7,7 @@ struct WebView: NSViewRepresentable {
 
     init(request: URLRequest, zoomFactor: CGFloat = 1.0) {
         self.request = request
-        self.zoomFactor = zoomFactor
+        self.zoomFactor = zoomFactor.isFinite && zoomFactor > 0 ? zoomFactor : 1.0
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -30,8 +30,8 @@ struct WebView: NSViewRepresentable {
         webView.setValue(drawsBackground, forKey: "drawsBackground")
     }
 
-    func updateNSView(_ webView: WKWebView, context _: Context) {
-        webView.load(request)
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        context.coordinator.update(webView, for: self)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -40,9 +40,19 @@ struct WebView: NSViewRepresentable {
 
     class Coordinator: NSObject, WKNavigationDelegate {
         var parent: WebView
+        private var loadedRequest: URLRequest?
 
         init(_ parent: WebView) {
             self.parent = parent
+        }
+
+        /// SwiftUI updates the view for reasons unrelated to the request, and
+        /// loading it again would discard the state of the page.
+        func update(_ webView: WKWebView, for view: WebView) {
+            parent = view
+            guard loadedRequest != view.request else { return }
+            loadedRequest = view.request
+            webView.load(view.request)
         }
 
         func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
