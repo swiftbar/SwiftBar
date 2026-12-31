@@ -36,6 +36,8 @@
 "PF_TERMINAL" = "ターミナル";
 "PF_HIDE_SWIFTBAR_ICON" = "SwiftBarアイコンを隠す";
 "PF_STEALTH_MODE" = "メニューバーでSwiftBarを隠す";
+"PF_LINK_PERMISSIONS" = "リンク";
+"PF_RESET_LINK_PERMISSIONS" = "許可したコマンドと値をリセット";
 "PF_CHECK_FOR_UPDATE" = "アップデート";
 "PF_CHECK_FOR_UPDATES" = "アップデートを確認";
 "PR_INCLUDE_BETA_UPDATES" = "プレリリース版を含める";
@@ -51,7 +53,7 @@
 "PF_SHORTCUTS_DELETE_BUTTON" = "削除";
 "PF_SHORTCUTS_DELETE_CONFIRMATION" = "'<selectedPlugin>' を削除してもよろしいですか？";
 "PF_SHORTCUTS_ADD_BUTTON" = "追加";
-"PF_SHORTCUTS_COLUMN_TOGGLE_HELP" = "メニューバー項目を有効化\\無効化";
+"PF_SHORTCUTS_COLUMN_TOGGLE_HELP" = "メニューバー項目を有効化/無効化";
 "PF_SHORTCUTS_COLUMN_REFRESH_HELP" = "メニューバー項目を更新";
 "PF_ADD_SHORTCUT_PLUGIN_HEADER" = "ショートカットプラグインを追加";
 "PF_ADD_SHORTCUT_PLUGIN_NAME" = "名前";
@@ -90,6 +92,7 @@
 "PR_INSTALL_STATUS_INSTALLED" = "インストール済み";
 "PR_INSTALL_STATUS_FAILED" = "失敗";
 "PR_INSTALL_STATUS_DOWNLOADING" = "ダウンロード中";
+"PR_LOAD_FAILED_MESSAGE" = "プラグインリポジトリを読み込めませんでした";
 
 //App strings
 "APP_CHOOSE_PLUGIN_FOLDER_TITLE" = "プラグインフォルダを選択";
@@ -103,8 +106,42 @@
 "APP_OPEN_MENU_BAR_SETTINGS" = "メニューバー設定を開く";
 "APP_DISMISS" = "閉じる";
 "APP_QUIT" = "SwiftBarを終了";
+"APP_PLUGIN_TIMED_OUT_MESSAGE" = "実行時間が制限の<seconds>秒を超えたため、プラグインを停止しました。";
 "OK" = "OK";
 "CANCEL" = "キャンセル";
+"APP_IMPORT_FROM_LINK_TITLE" = "このプラグインをインストールしますか？";
+"APP_IMPORT_FROM_LINK_INFO" = "リンクが、以下のプラグインのインストールをSwiftBarに要求しました。プラグインはMac上であらゆるコマンドを実行できます。提供元を信頼できる場合にのみ続けてください。";
+"APP_IMPORT_FROM_LINK_ACTION" = "インストール";
+"APP_LINK_COMMAND_TITLE" = "このコマンドを実行しますか？";
+"APP_LINK_COMMAND_INFO" = "このコマンドは、インストール済みのプラグインではなくリンクから送られたものです。リンクの提供元を信頼できる場合にのみ実行してください。";
+"APP_LINK_COMMAND_RUN_ONCE" = "1回だけ実行";
+"APP_LINK_COMMAND_ALWAYS_ALLOW" = "常に許可";
+"APP_LINK_PARAMETERS_TITLE" = "これらの値をプラグインに渡しますか？";
+"APP_LINK_PARAMETERS_INFO" = "リンクが、これらの値を使って以下のプラグインを更新しようとしています。プラグインが値をコマンドとして実行する可能性があります。リンクの提供元を信頼できる場合にのみ許可してください。";
+"APP_LINK_ALLOW_ONCE" = "1回だけ許可";
+"APP_LINK_DETAILS_LENGTH" = "テキストは%d文字あります。スクロールしてすべて確認してください。";
+"APP_PLUGIN_FOLDER_MISSING_TITLE" = "プラグインフォルダが見つかりません";
+"APP_PLUGIN_FOLDER_MISSING_INFO" = "“%@”を利用できません。接続されていないディスクにある可能性があります。フォルダが利用可能になると、SwiftBarがプラグインを読み込みます。";
+"APP_CHOOSE_ANOTHER_FOLDER" = "別のフォルダを選択…";
+"APP_RETRY" = "再試行";
+"APP_CONTINUE" = "続ける";
+
+//Main menu strings
+"MM_EDIT" = "編集";
+"MM_UNDO" = "取り消す";
+"MM_REDO" = "やり直す";
+"MM_CUT" = "カット";
+"MM_COPY" = "コピー";
+"MM_PASTE" = "ペースト";
+"MM_SELECT_ALL" = "すべてを選択";
+"MM_WINDOW" = "ウインドウ";
+"MM_MINIMIZE" = "しまう";
+"MM_ZOOM" = "拡大/縮小";
+"MM_CLOSE" = "閉じる";
+"MM_BRING_ALL_TO_FRONT" = "すべてを手前に移動";
+"MM_HIDE" = "SwiftBarを隠す";
+"MM_HIDE_OTHERS" = "ほかを隠す";
+"MM_SHOW_ALL" = "すべてを表示";
 
 // Plugin Repository Categories
 "CAT_AWS" = "AWS";
