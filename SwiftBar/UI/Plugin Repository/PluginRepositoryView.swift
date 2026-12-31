@@ -110,7 +110,7 @@ struct SearchScrollView: View {
     var body: some View {
         let plugins = pluginRepository.searchPlugins(with: searchString)
         if plugins.isEmpty {
-            Text("No plugins found")
+            Text(Localizable.PluginRepository.NoPluginsFound.localized)
                 .font(.title)
         } else {
             ScrollView(showsIndicators: true) {

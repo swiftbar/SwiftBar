@@ -2086,7 +2086,7 @@ struct PluginMetadataEnvironmentParsingTests {
 // MARK: - xbar.var Variable Tests (Issue #469)
 
 struct LocalizationTests {
-    @Test(arguments: ["de", "es", "hr", "nl", "ru", "tr", "zh-Hans"])
+    @Test(arguments: ["de", "es", "hr", "ja", "nl", "ru", "tr", "zh-Hans"])
     func everyLanguageHasTheSameKeysAsEnglish(language: String) throws {
         func strings(for language: String) throws -> [String: String] {
             let url = try #require(Bundle.main.url(forResource: "Localizable", withExtension: "strings",
