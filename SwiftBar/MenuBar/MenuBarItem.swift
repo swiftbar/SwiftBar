@@ -1516,8 +1516,10 @@ extension MenubarItem {
     }
 
     /// Commands of link-created content run only with the user's consent.
-    private func isCommandAllowed(_ command: LinkCommand) -> Bool {
-        guard isPluginFromLink, !LinkCommandApproval.shared.isRemembered(command) else { return true }
+    private func isCommandAllowed(_ command: LinkCommand, inTerminal: Bool = false) -> Bool {
+        guard isPluginFromLink else { return true }
+        guard !inTerminal || command.isAllowedInTerminal else { return false }
+        guard !LinkCommandApproval.shared.isRemembered(command) else { return true }
         return LinkConsentQueue.shared.decide(key: ["menu", command]) { LinkCommandApproval.shared.isAllowed(command) }
     }
 
@@ -2291,7 +2293,7 @@ extension MenubarItem {
             out = true
         }
 
-        if let bash = params.bash, isCommandAllowed(LinkCommand(kind: .bash, command: bash, arguments: params.bashParams)) {
+        if let bash = params.bash, isCommandAllowed(LinkCommand(kind: .bash, command: bash, arguments: params.bashParams), inTerminal: params.terminal) {
             AppShared.runInTerminal(script: bash, args: params.bashParams, runInBackground: !params.terminal,
                                     env: plugin?.env ?? [:], runInBash: plugin?.metadata?.shouldRunInBash ?? true, literalArguments: isPluginFromLink)
             {

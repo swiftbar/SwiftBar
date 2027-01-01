@@ -540,6 +540,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegat
             {
                 // Only swiftbar://notify links put commands into notifications.
                 let command = LinkCommand(kind: .bash, command: bash, arguments: params.bashParams)
+                guard !params.terminal || command.isAllowedInTerminal else { return }
                 if LinkCommandApproval.shared.isRemembered(command) {
                     runNotificationCommand(command, params: params, plugin: plugin)
                     return
