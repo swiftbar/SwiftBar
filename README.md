@@ -367,6 +367,8 @@ Upper and lower case make no difference for reserved names. A prefix of your own
 
 When you choose Always Allow for a command that came from a `notify` or `setephemeralplugin` URL, SwiftBar remembers this exact command with its arguments. To forget all allowed commands and `refreshplugin` parameters, use the reset button in Preferences → Advanced.
 
+Commands from these URLs that run in a terminal (`terminal` is not `false`) can't contain control characters, including tabs and line breaks. SwiftBar ignores and logs them.
+
 A `setephemeralplugin` URL is ignored if `name` is the ID, name or file name of an installed plugin, in upper or lower case. Other URLs look for an installed plugin first, and for an Ephemeral Plugin only if there is none.
 
 ## Preferences aka 'defaults'

@@ -154,6 +154,18 @@ struct LinkCommand: Codable, Hashable {
             lhs.arguments.elementsEqual(rhs.arguments) { $0.utf8.elementsEqual($1.utf8) }
     }
 
+    /// Whether the command can be handed to a terminal. Terminals receive it as typed
+    /// input, where control characters are keys that act before the shell reads the quotes.
+    var isAllowedInTerminal: Bool {
+        let isAllowed = ([command] + arguments).allSatisfy { text in
+            text.unicodeScalars.allSatisfy { $0.properties.generalCategory != .control }
+        }
+        if !isAllowed {
+            os_log("Ignoring a terminal command from a link, it contains control characters", log: Log.plugin, type: .error)
+        }
+        return isAllowed
+    }
+
     /// The exact command, one argument per line. Nothing in it can pass as
     /// another argument, change the text direction or stay invisible.
     var displayText: String {

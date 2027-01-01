@@ -307,6 +307,42 @@ struct LinkHandlingTests {
         })
     }
 
+    @Test(arguments: ["\u{3}", "\u{15}", "\t", "\n", "\r", "\u{1B}", "\u{7F}", "\u{9B}"])
+    func controlCharactersAreNotAllowedInATerminal(character: String) {
+        #expect(!LinkCommand(kind: .bash, command: "/bin/echo", arguments: ["a", "b\(character)c"]).isAllowedInTerminal)
+        #expect(!LinkCommand(kind: .bash, command: "/bin/echo\(character)", arguments: []).isAllowedInTerminal)
+    }
+
+    @Test func otherTextIsAllowedInATerminal() {
+        #expect(LinkCommand(kind: .bash, command: "/bin/echo", arguments: ["a b", "it's", "$HOME;", "日本語 é 👩‍💻", ""]).isAllowedInTerminal)
+    }
+
+    /// The prompt always cancels, so a failure cannot open a terminal.
+    @Test func terminalCommandsWithControlCharactersAreIgnoredWithoutAsking() async throws {
+        let (app, manager) = makeApp()
+        let target = TestPlugin(id: "target", file: "/tmp/target.sh")
+        manager.plugins = [target]
+        let plugin = EphemeralPlugin(id: UUID().uuidString, content: "title", exitAfter: 0)
+        plugin.isFromLink = true
+        let item = MenubarItem(title: "test", plugin: plugin)
+        defer { item.hide() }
+
+        var prompted: [LinkCommand] = []
+        try await withPrompt({ prompted.append($0); return .cancel }) {
+            for (terminal, expectedPrompts) in [("true", 0), ("false", 2)] {
+                let argument = "a\u{3}b"
+                #expect(!item.performItemAction(params: MenuLineParameters(line: "Run | bash=/bin/echo param1=\(argument) terminal=\(terminal)")))
+
+                let params = try #require(notificationCommandParameters(from: ["bash": "/bin/echo", "param1": argument, "terminal": terminal]))
+                let payload: [AnyHashable: Any] = [SystemNotificationName.pluginID: target.id, SystemNotificationName.command: try #require(params.json)]
+                await withCheckedContinuation { continuation in app.handleNotificationResponse(userInfo: payload) { continuation.resume() } }
+                // Long enough for a prompt that was queued by mistake.
+                try await Task.sleep(for: .milliseconds(300))
+                #expect(prompted == Array(repeating: LinkCommand(kind: .bash, command: "/bin/echo", arguments: [argument]), count: expectedPrompts))
+            }
+        }
+    }
+
     @Test func titleClickOfLinkContentAsksAndKeepsArgumentsLiteral() async throws {
         let recorder = try makeArgumentRecorder()
         defer { try? FileManager.default.removeItem(at: recorder.directory) }
