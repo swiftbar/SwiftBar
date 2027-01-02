@@ -64,26 +64,18 @@ extension TimerArmingPlugin {
 }
 
 func parseRefreshInterval(intervalStr: String, baseUpdateinterval: Double) -> Double? {
-    guard let interval = Double(intervalStr.filter("0123456789.".contains)) else { return nil }
-    var updateInterval: Double = baseUpdateinterval
+    let number = intervalStr.prefix { $0.isASCII && ($0.isNumber || $0 == ".") }
+    guard let interval = Double(number), interval.isFinite else { return nil }
 
-    if intervalStr.hasSuffix("s") {
-        updateInterval = interval
-        if intervalStr.hasSuffix("ms") {
-            updateInterval = interval / 1000
-        }
+    switch intervalStr.dropFirst(number.count) {
+    case "ms": return interval / 1000
+    case "s": return interval
+    case "m": return interval * 60
+    case "h": return interval * 3600
+    case "d": return interval * 86400
+    case "": return baseUpdateinterval
+    default: return nil
     }
-    if intervalStr.hasSuffix("m") {
-        updateInterval = interval * 60
-    }
-    if intervalStr.hasSuffix("h") {
-        updateInterval = interval * 60 * 60
-    }
-    if intervalStr.hasSuffix("d") {
-        updateInterval = interval * 60 * 60 * 24
-    }
-
-    return updateInterval
 }
 
 /// Lock-protected storage for plugin state that is written on the invoke
