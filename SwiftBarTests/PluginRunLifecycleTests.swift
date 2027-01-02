@@ -4,6 +4,21 @@ import Testing
 
 @testable import SwiftBar
 
+struct RefreshIntervalTests {
+    @Test func ignoresNonDurationPartsOfPluginNames() {
+        // In status.k8s.5m.sh, "k8s" must not override the five-minute interval.
+        for part in ["k8s", "2hosts", "v1beta2m", "-5s"] {
+            #expect(parseRefreshInterval(intervalStr: part, baseUpdateinterval: pluginNeverUpdateInterval) == nil)
+        }
+    }
+
+    @Test func acceptsDurationUnits() {
+        for (part, seconds) in [("500ms", 0.5), ("1.5s", 1.5), ("5m", 300), ("2h", 7200), ("1d", 86400)] {
+            #expect(parseRefreshInterval(intervalStr: part, baseUpdateinterval: pluginNeverUpdateInterval) == seconds)
+        }
+    }
+}
+
 @MainActor
 @Suite(.serialized)
 struct PluginRunLifecycleTests {
